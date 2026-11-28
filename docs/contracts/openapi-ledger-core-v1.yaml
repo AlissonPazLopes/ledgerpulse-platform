@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Core API
-  version: "1.0.0"
+  version: "1.1.0"
   description: >
     Contrato REST v1 oficial do microsserviço `ledger-core-api` (Java 21 + Spring Boot 3.3+).
-    Congelado para Semanas 1, 2, 3 e 5 no fluxo Contract-First.
+    Congelado para Semanas 1–6 (v1.0) e Payouts (v1.1) no fluxo Contract-First.
     Invariante monetário: todos os valores financeiros são representados em centavos inteiros (`int64`).
 servers:
   - url: http://localhost:8080
@@ -34,6 +34,8 @@ tags:
     description: Auditoria periódica/manual de integridade contábil e exportação CSV
   - name: SSE Stream
     description: Stream Server-Sent Events em tempo real para o Dashboard Executivo
+  - name: Payouts
+    description: Saques e liquidação bancária de contas merchant e recipient (v1.1)
 paths:
   /api/v1/health:
     get:
@@ -720,6 +722,135 @@ paths:
                 type: string
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/payouts:
+    post:
+      tags:
+        - Payouts
+      summary: Executa saque/liquidação bancária idempotente (MERCHANT_PAYOUT) com partidas dobradas e Outbox
+      operationId: createPayout
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePayoutRequest"
+      responses:
+        "201":
+          description: Payout criado e liquidado no Ledger (ou replay idêntico cacheado)
+          headers:
+            X-Idempotent-Replay:
+              description: Presente com valor `true` quando retornado via cache de idempotência
+              schema:
+                type: string
+            X-RateLimit-Limit:
+              description: Capacidade do Token Bucket para X-API-Key
+              schema:
+                type: integer
+                format: int32
+            X-RateLimit-Remaining:
+              description: Tokens restantes para X-API-Key
+              schema:
+                type: integer
+                format: int32
+            X-RateLimit-Reset:
+              description: Epoch em segundos para recarga completa do Token Bucket
+              schema:
+                type: integer
+                format: int64
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayoutResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    get:
+      tags:
+        - Payouts
+      summary: Lista payouts paginados ordenados por createdAt DESC
+      operationId: listPayouts
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: accountId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: payoutMethod
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PayoutMethod"
+      responses:
+        "200":
+          description: Lista paginada de payouts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayoutPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/payouts/{id}:
+    get:
+      tags:
+        - Payouts
+      summary: Consulta detalhes de um payout por ID
+      operationId: getPayoutById
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detalhes do payout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayoutResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 components:
   securitySchemes:
     bearerAuth:
@@ -1070,6 +1201,7 @@ components:
         - PAYMENT_SETTLEMENT
         - PAYMENT_REFUND
         - MANUAL_ADJUSTMENT
+        - MERCHANT_PAYOUT
     EntryDirection:
       type: string
       enum:
@@ -1589,6 +1721,7 @@ components:
             - payment.manual_review_required
             - payment.declined
             - payment.refunded
+            - payout.settled
             - risk.feedback.recorded
             - reconciliation.completed
         schemaVersion:
@@ -1890,6 +2023,147 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReconciliationReportResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PayoutMethod:
+      type: string
+      enum:
+        - PIX
+        - BANK_TRANSFER
+    PayoutStatus:
+      type: string
+      enum:
+        - SETTLED
+    CreatePayoutRequest:
+      type: object
+      required:
+        - accountId
+        - amountCents
+        - currency
+        - payoutMethod
+        - destinationKey
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Valor bruto do saque em centavos inteiros (> 0 para PIX; > 150 para BANK_TRANSFER)
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+          default: BRL
+          example: BRL
+        payoutMethod:
+          $ref: "#/components/schemas/PayoutMethod"
+        destinationKey:
+          type: string
+          minLength: 3
+          maxLength: 160
+          example: financeiro@acmestore.com.br
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          example: Saque diario conta merchant
+    PayoutResponse:
+      type: object
+      required:
+        - id
+        - merchantId
+        - accountId
+        - accountType
+        - holderName
+        - ledgerTransactionId
+        - amountCents
+        - payoutFeeCents
+        - netPayoutCents
+        - accountBalanceAfterCents
+        - currency
+        - payoutMethod
+        - destinationKey
+        - status
+        - idempotencyKey
+        - correlationId
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        merchantId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        accountType:
+          $ref: "#/components/schemas/AccountType"
+        holderName:
+          type: string
+        ledgerTransactionId:
+          type: string
+          format: uuid
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        payoutFeeCents:
+          type: integer
+          format: int64
+          minimum: 0
+        netPayoutCents:
+          type: integer
+          format: int64
+          minimum: 1
+        accountBalanceAfterCents:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          example: BRL
+        payoutMethod:
+          $ref: "#/components/schemas/PayoutMethod"
+        destinationKey:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/PayoutStatus"
+        idempotencyKey:
+          type: string
+        correlationId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    PayoutPageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayoutResponse"
         page:
           type: integer
           format: int32

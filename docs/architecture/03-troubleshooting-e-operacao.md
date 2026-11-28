@@ -1,6 +1,6 @@
 # 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.0.0`)
 
-> **Versão:** `v1.0.0` (Contrato de Observabilidade & Operação — Semana 6)  
+> **Versão:** `v1.1.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Consumidores:** Chat 02 (instrumentação Micrometer/Prometheus nos 3 serviços) e Chat 04 (scrape `prometheus.yml` + dashboards provisionados Grafana)
 
@@ -16,6 +16,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | :--- | :--- | :--- | :--- |
 | `ledger_payments_total` | `Counter` | `status`, `method`, `decision` | Total de pagamentos processados por estado resultante (`SETTLED`, `MANUAL_REVIEW`, `DECLINED`), método (`CARD`, `PIX`, `BOLETO`) e decisão de risco (`APPROVE`, `REVIEW`, `BLOCK`). |
 | `ledger_refunds_total` | `Counter` | `status` | Total de estornos compensatórios concluídos (`PARTIALLY_REFUNDED`, `REFUNDED`). |
+| `ledger_payouts_total` | `Counter` | `method`, `status` | Total de payouts/saques processados por método (`PIX`, `BANK_TRANSFER`) e status (`SETTLED`) (`v1.1`). |
 | `risk_evaluation_latency_seconds` | `Timer` (Histograma) | — *(ou tags de outcome se configuradas)* | Latência da chamada Java → Python ao `risk-engine-ai` (publica `risk_evaluation_latency_seconds_bucket`, `risk_evaluation_latency_seconds_sum` e `risk_evaluation_latency_seconds_count`). |
 | `circuit_breaker_state` | `Gauge` | `name="riskEngine"` | Estado do Circuit Breaker Resilience4j: **`0` = `CLOSED`**, **`1` = `OPEN`**, **`2` = `HALF_OPEN`**, **`3` = `OTHER`** (`DISABLED` / `FORCED_OPEN` / `METRICS_ONLY`). |
 | `resilience4j_circuitbreaker_*` | Métricas nativas Resilience4j | `name="riskEngine"`, `state`, `kind` | Taxa de falhas, chamadas lentas, transições de estado e chamadas permitidas/recusadas nativas do `resilience4j-micrometer`. |
@@ -62,6 +63,9 @@ histogram_quantile(0.95, sum by (le) (rate(webhook_delivery_latency_seconds_buck
 
 # 7. Saúde do modelo ML carregado no risk-engine-ai
 min(risk_model_loaded)
+
+# 8. Vazão de payouts por método e status (req/min, v1.1)
+sum by (method, status) (rate(ledger_payouts_total[5m])) * 60
 ```
 
 ---
@@ -78,7 +82,7 @@ min(risk_model_loaded)
 
 ### 3.2 Docker Desktop parado vs `LedgerCoreTestcontainersIT`
 - **Sintoma:** `mvn -B verify` no host Windows pula ou falha `LedgerCoreTestcontainersIT` com mensagem de daemon Docker indisponível (`//./pipe/dockerDesktopLinuxEngine`).
-- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V6` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
+- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V7` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
 - **Solução:** Inicie o **Docker Desktop** no Windows antes de rodar `mvn -B verify` localmente, ou valide a execução completa no GitHub Actions (`ubuntu-latest`).
 
 ### 3.3 Pagamentos caindo em `MANUAL_REVIEW` com `RISK_ENGINE_UNAVAILABLE`

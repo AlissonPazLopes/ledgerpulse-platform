@@ -1,6 +1,6 @@
 # 🐇 Contrato de Mensageria & Eventos RabbitMQ (`events-rabbitmq.md`)
 
-> **Versão do Contrato:** `v1.0-frozen`  
+> **Versão do Contrato:** `v1.1-frozen` (inclui `payout.settled`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Garantia:** Transactional Outbox (*at-least-once* na publicação) + Idempotência por `eventId` no consumidor.
 
@@ -52,6 +52,7 @@ flowchart LR
 | `payment.settled` | `ledger-core-api` | Pagamento autorizado e partidas dobradas + split gravados no Ledger. |
 | `payment.declined` | `ledger-core-api` | Pagamento bloqueado pelo antifraude ou reprovado na revisão manual. |
 | `payment.refunded` | `ledger-core-api` | Estorno total ou parcial liquidado com lançamentos compensatórios. |
+| `payout.settled` | `ledger-core-api` | Saque/payout (`MERCHANT_PAYOUT`) liquidado em conta `MERCHANT` ou `RECIPIENT` (`v1.1`). |
 | `risk.feedback.recorded` | `ledger-core-api` | Analista concluiu revisão manual (útil para retreino futuro de ML). |
 
 ---
@@ -82,11 +83,35 @@ Todo evento gravado em `outbox_events` e enviado para `ledger.events` deve obede
 }
 ```
 
+### Exemplo de Envelope `payout.settled` (`aggregateType: "PAYOUT"`, `v1.1`)
+
+```json
+{
+  "eventId": "f1e2d3c4-9876-4543-8210-abcdef123456",
+  "eventType": "payout.settled",
+  "schemaVersion": "1.0",
+  "occurredAt": "2026-11-28T18:10:00Z",
+  "correlationId": "4f3c9f62-8b9a-4f3b-9d1a-0192837465ab",
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "payload": {
+    "payoutId": "d4e5f6a7-1111-4222-8333-444455556666",
+    "accountId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+    "ledgerTransactionId": "c8d9e0f1-2222-4333-8444-555566667777",
+    "amountCents": 5000,
+    "payoutFeeCents": 0,
+    "netPayoutCents": 5000,
+    "currency": "BRL",
+    "payoutMethod": "PIX",
+    "status": "SETTLED"
+  }
+}
+```
+
 ### Conexão Transactional Outbox (`ledger_core.outbox_events` → RabbitMQ)
 Conforme a modelagem `V3` em [01-modelo-dados-v1.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/architecture/01-modelo-dados-v1.md), todo evento é gravado em `ledger_core.outbox_events` na mesma `@Transactional` do domínio e publicado de forma assíncrona pelo `OutboxRelayWorker`:
 - **Mapeamento para o RabbitMQ:**
   - `outbox_events.id` → `eventId` no envelope JSON (e propriedade AMQP `messageId`).
-  - `outbox_events.event_type` → `routingKey` na exchange `ledger.events` (`payment.created`, `payment.settled`, `payment.declined`, `payment.manual_review_required`, `payment.refunded`, `risk.feedback.recorded`).
+  - `outbox_events.event_type` → `routingKey` na exchange `ledger.events` (`payment.created`, `payment.settled`, `payment.declined`, `payment.manual_review_required`, `payment.refunded`, `payout.settled`, `risk.feedback.recorded`).
   - `outbox_events.payload_json` → corpo da mensagem AMQP (`application/json`), acompanhado do header `X-Correlation-Id` (originado de `outbox_events.correlation_id`).
 - **Política do `OutboxRelayWorker` (`@Scheduled`):**
   1. Busca registros com `status = 'PENDING'` ordenados por `created_at ASC`.
