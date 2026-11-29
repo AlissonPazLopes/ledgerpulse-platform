@@ -40,6 +40,8 @@ jobs:
   ledger-core-api:
     name: Build & Test ledger-core-api (Java 21)
     runs-on: ubuntu-latest
+    env:
+      MAVEN_OPTS: "-Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=3000 -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false"
     defaults:
       run:
         working-directory: services/ledger-core-api
@@ -116,6 +118,8 @@ jobs:
   webhook-dispatcher:
     name: Build & Test webhook-dispatcher (Java 21)
     runs-on: ubuntu-latest
+    env:
+      MAVEN_OPTS: "-Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=3000 -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false"
     defaults:
       run:
         working-directory: services/webhook-dispatcher

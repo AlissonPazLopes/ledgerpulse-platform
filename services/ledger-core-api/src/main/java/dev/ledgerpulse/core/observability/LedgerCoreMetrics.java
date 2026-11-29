@@ -3,6 +3,8 @@ package dev.ledgerpulse.core.observability;
 import dev.ledgerpulse.core.payment.domain.PaymentMethod;
 import dev.ledgerpulse.core.payment.domain.PaymentStatus;
 import dev.ledgerpulse.core.payment.domain.RiskDecision;
+import dev.ledgerpulse.core.payout.domain.PayoutMethod;
+import dev.ledgerpulse.core.payout.domain.PayoutStatus;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.micrometer.core.instrument.Counter;
@@ -60,6 +62,17 @@ public class LedgerCoreMetrics {
         String statusTag = resultingStatus != null ? resultingStatus.name() : "UNKNOWN";
         Counter.builder("ledger_refunds_total")
                 .description("Total compensating refunds processed by resulting payment status")
+                .tag("status", statusTag)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    public void recordPayoutProcessed(PayoutMethod method, PayoutStatus status) {
+        String methodTag = method != null ? method.name() : "UNKNOWN";
+        String statusTag = status != null ? status.name() : "UNKNOWN";
+        Counter.builder("ledger_payouts_total")
+                .description("Total merchant/recipient payouts processed by method and status")
+                .tag("method", methodTag)
                 .tag("status", statusTag)
                 .register(meterRegistry)
                 .increment();

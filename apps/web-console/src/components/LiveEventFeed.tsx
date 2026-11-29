@@ -39,6 +39,10 @@ const EVENT_TYPE_BADGE_MAP: Record<
     label: 'reconciliation.completed',
     badgeClass: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200',
   },
+  'payout.settled': {
+    label: 'payout.settled',
+    badgeClass: 'border-violet-500/40 bg-violet-500/15 text-violet-300',
+  },
 };
 
 const CONNECTION_STATUS_UI: Record<
@@ -155,6 +159,7 @@ export function LiveEventFeed({
             const dateParts = formatDateTimeParts(event.occurredAt);
             const amountCents = getPayloadAmountCents(event.payload);
             const paymentId = getPayloadString(event.payload, 'paymentId');
+            const payoutId = getPayloadString(event.payload, 'payoutId');
             const status = getPayloadString(event.payload, 'status');
 
             return (
@@ -188,6 +193,11 @@ export function LiveEventFeed({
                   {paymentId && (
                     <span title={paymentId} className="font-mono text-slate-400">
                       payment: {truncateId(paymentId)}
+                    </span>
+                  )}
+                  {payoutId && (
+                    <span title={payoutId} className="font-mono text-violet-300">
+                      payout: {truncateId(payoutId)}
                     </span>
                   )}
                   <span title={event.correlationId} className="font-mono text-slate-500">

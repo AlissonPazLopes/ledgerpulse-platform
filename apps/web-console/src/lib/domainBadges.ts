@@ -60,6 +60,10 @@ export const LEDGER_REFERENCE_BADGE_MAP: Record<
     label: 'MANUAL_ADJUSTMENT',
     badgeClass: 'border-sky-500/35 bg-sky-500/15 text-sky-300',
   },
+  MERCHANT_PAYOUT: {
+    label: 'MERCHANT_PAYOUT',
+    badgeClass: 'border-violet-500/35 bg-violet-500/15 text-violet-300',
+  },
 };
 
 export const ENTRY_DIRECTION_BADGE_MAP: Record<

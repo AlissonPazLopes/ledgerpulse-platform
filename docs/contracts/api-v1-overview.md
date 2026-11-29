@@ -1,6 +1,6 @@
 # 🌐 Contratos REST v1 (`api-v1-overview.md`)
 
-> **Versão do Contrato:** `v1.0-frozen` (Semanas 1, 2, 3, 4 e 5 congeladas)  
+> **Versão do Contrato:** `v1.1-frozen` (Semanas 1–6 + Payouts `v1.1` congelados)  
 > **Especificação OpenAPI (`ledger-core-api`):** [openapi-ledger-core-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-ledger-core-v1.yaml)  
 > **Especificação OpenAPI (`risk-engine-ai`):** [openapi-risk-engine-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-risk-engine-v1.yaml)  
 > **Especificação OpenAPI (`webhook-dispatcher`):** [openapi-webhook-dispatcher-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-webhook-dispatcher-v1.yaml)  
@@ -30,10 +30,10 @@
    - Timestamps em ISO-8601 UTC (`2026-11-20T22:30:00Z`).
 5. **Headers Padrão:**
    - `Authorization: Bearer <jwt>` — obrigatório para endpoints do Console Web / Operadores (`ADMIN`, `ANALYST`, `VIEWER`).
-   - `X-API-Key: <merchant_api_key>` — obrigatório para integrações S2S de merchants (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`).
-   - `Idempotency-Key: <uuid_ou_chave_unica>` — **obrigatório** em `POST /api/v1/payments` e `POST /api/v1/payments/{id}/refunds`.
+   - `X-API-Key: <merchant_api_key>` — obrigatório para integrações S2S de merchants (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `GET /api/v1/payouts`, `GET /api/v1/payouts/{id}`).
+   - `Idempotency-Key: <uuid_ou_chave_unica>` — **obrigatório** em `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds` e `POST /api/v1/payouts`.
    - `X-Correlation-Id: <uuid>` — opcional na entrada (gerado automaticamente pelo filtro HTTP se ausente), sempre devolvido no header da resposta e propagado nos logs, banco, cliente Python, RabbitMQ e SSE.
-   - `X-Idempotent-Replay: true` — header informativo devolvido quando `POST /api/v1/payments` ou `POST /api/v1/payments/{id}/refunds` retorna resposta cacheada de replay idêntico.
+   - `X-Idempotent-Replay: true` — header informativo devolvido quando `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds` ou `POST /api/v1/payouts` retorna resposta cacheada de replay idêntico.
    - `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (Unix epoch em segundos) — devolvidos em toda resposta autenticada via `X-API-Key` (acompanhados de `Retry-After` em segundos no `HTTP 429`).
    - `X-LedgerPulse-Signature: t=<unix_epoch>,v1=<hmac_sha256_hex>` — enviado pelo `webhook-dispatcher` em toda entrega HTTP de webhook.
 6. **Wrapper Padrão de Paginação:**
@@ -61,7 +61,7 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 | `invalid-credentials` | `https://ledgerpulse.dev/errors/invalid-credentials` | `401` | `Invalid Credentials` | Email ou senha incorretos no `POST /api/v1/auth/login`. |
 | `unauthorized` | `https://ledgerpulse.dev/errors/unauthorized` | `401` | `Unauthorized` | JWT ausente/expirado/inválido ou `X-API-Key` ausente/inválida. |
 | `forbidden` | `https://ledgerpulse.dev/errors/forbidden` | `403` | `Forbidden` | Usuário autenticado sem a role exigida (ex.: `ANALYST`/`VIEWER` em rota exclusiva `ADMIN`) ou acesso a recurso de outro merchant. |
-| `resource-not-found` | `https://ledgerpulse.dev/errors/resource-not-found` | `404` | `Resource Not Found` | Entidade (`account`, `payment`, `ledgerTransaction`, `merchant`, `webhookEndpoint`, `webhookDelivery`) não encontrada. |
+| `resource-not-found` | `https://ledgerpulse.dev/errors/resource-not-found` | `404` | `Resource Not Found` | Entidade (`account`, `payment`, `payout`, `ledgerTransaction`, `merchant`, `webhookEndpoint`, `webhookDelivery`) não encontrada. |
 | `idempotency-conflict` | `https://ledgerpulse.dev/errors/idempotency-conflict` | `409` | `Idempotency Key Conflict` | **Decisão congelada (`409` em vez de `422`):** mesma `Idempotency-Key` reutilizada com payload divergente (ou requisição concorrente ainda em processamento). |
 | `invalid-payment-state` | `https://ledgerpulse.dev/errors/invalid-payment-state` | `409` | `Invalid Payment State` | Transição de estado inválida ou tentativa de decisão manual quando o pagamento não se encontra em `MANUAL_REVIEW`. |
 | `invalid-delivery-state` | `https://ledgerpulse.dev/errors/invalid-delivery-state` | `409` | `Invalid Delivery State` | Tentativa de replay manual na DLQ quando a entrega não se encontra no estado `DLQ`. |
@@ -147,10 +147,13 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 | **Reconciliation** | `S5` | `GET /api/v1/reconciliation/reports` | JWT | Lista relatórios periódicos de conciliação (`PageResponse`). |
 | **Reconciliation** | `S5` | `GET /api/v1/reconciliation/export.csv` | JWT | Exporta relatórios de conciliação em `text/csv; charset=UTF-8`. |
 | **SSE Stream** | `S5` | `GET /api/v1/stream/events` | JWT (via `fetch` `ReadableStream`) | Stream `text/event-stream` em tempo real para o Dashboard Executivo. |
+| **Payouts** | `v1.1` | `POST /api/v1/payouts` | `X-API-Key` ou JWT (`ADMIN`/`ANALYST`) + `Idempotency-Key` | Executa saque/liquidação bancária com tarifa, partidas dobradas (`MERCHANT_PAYOUT`) e Outbox (`payout.settled`). |
+| **Payouts** | `v1.1` | `GET /api/v1/payouts` | JWT ou `X-API-Key` | Lista payouts paginados (`PageResponse`) ordenados por `createdAt DESC`. |
+| **Payouts** | `v1.1` | `GET /api/v1/payouts/{id}` | JWT ou `X-API-Key` | Consulta detalhes de um payout por ID (validando ownership quando `X-API-Key`). |
 
 ---
 
-## 4. Payloads JSON Congelados — Semanas 1, 2, 3 e 5 (`ledger-core-api`)
+## 4. Payloads JSON Congelados — `v1.0` & `v1.1` (`ledger-core-api`)
 
 > Os contratos detalhados abaixo correspondem ao arquivo OpenAPI [openapi-ledger-core-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-ledger-core-v1.yaml).
 
@@ -555,7 +558,7 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 ### 4.12 `GET /api/v1/stream/events` (JWT, `Content-Type: text/event-stream`)
 
 - O `web-console` consome este endpoint via `fetch()` + `ReadableStream` enviando `Authorization: Bearer <jwt>`.
-- **Eventos suportados (`event:`):** `connected`, `heartbeat`, `payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `risk.feedback.recorded`, `reconciliation.completed`.
+- **Eventos suportados (`event:`):** `connected`, `heartbeat`, `payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `payout.settled`, `risk.feedback.recorded`, `reconciliation.completed`.
 
 **Payload `data` para `connected` e `heartbeat`:**
 ```json
@@ -567,7 +570,7 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 ```
 *(Em `heartbeat`, `eventType` é `"heartbeat"` e `message` ex.: `"keepalive"`.)*
 
-**Payload `data` para eventos de domínio (`payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `risk.feedback.recorded`, `reconciliation.completed`):**
+**Payload `data` para eventos de domínio (`payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `payout.settled`, `risk.feedback.recorded`, `reconciliation.completed`):**
 ```json
 {
   "eventId": "c7a615f1-82b3-4e11-9c2a-5d2d1b63e701",
@@ -720,12 +723,74 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 
 ### 4.18 Rate Limiting por `X-API-Key` (Token Bucket Redis)
 
-- Aplicado em todas as requisições autenticadas via `X-API-Key` (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `GET /api/v1/payments/{id}`, `POST /api/v1/payments/{id}/refunds`, `GET /api/v1/payments/{id}/refunds`).
+- Aplicado em todas as requisições autenticadas via `X-API-Key` (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `GET /api/v1/payments/{id}`, `POST /api/v1/payments/{id}/refunds`, `GET /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `GET /api/v1/payouts`, `GET /api/v1/payouts/{id}`).
 - **Headers devolvidos em todas as respostas `X-API-Key`:**
   - `X-RateLimit-Limit`: capacidade total do bucket;
   - `X-RateLimit-Remaining`: tokens restantes após o consumo atual (`0` quando bloqueado);
   - `X-RateLimit-Reset`: timestamp Unix epoch (segundos) da próxima janela/recarga completa.
 - **Quando o bucket esgota:** retorna `HTTP 429 Too Many Requests` (`Content-Type: application/problem+json`, `type: "https://ledgerpulse.dev/errors/rate-limit-exceeded"`, `title: "Rate Limit Exceeded"`) acrescido do header **`Retry-After`** (segundos inteiros).
+
+### 4.19 Payouts (`v1.1` · Saques / Liquidação Bancária)
+
+#### `POST /api/v1/payouts` (`X-API-Key` ou JWT `ADMIN`/`ANALYST`; `VIEWER` → `403 Forbidden`)
+
+- **Header obrigatório:** `Idempotency-Key` (replay idêntico devolve resposta cacheada com `X-Idempotent-Replay: true`; payload divergente devolve `409 Conflict` `idempotency-conflict`).
+- **Tarifas (`payoutFeeCents` e `netPayoutCents`):**
+  - `PIX`: `payoutFeeCents = 0`, `netPayoutCents = amountCents` (exige `amountCents > 0`).
+  - `BANK_TRANSFER`: `payoutFeeCents = 150` (`R$ 1,50`), exigindo `amountCents > 150` (`netPayoutCents = amountCents - 150`).
+- **Validações Obrigatórias:**
+  - Conta `accountId` deve existir (`404 resource-not-found`).
+  - Conta deve estar `ACTIVE` e ser do tipo `MERCHANT` ou `RECIPIENT` (`ESCROW`, `PLATFORM_FEE` ou conta `BLOCKED` → `400 validation-error`).
+  - `currency` deve ser `"BRL"`, `destinationKey` entre `3` e `160` caracteres, `description` opcional até `255` caracteres, e `amountCents <= account.availableBalanceCents` (`400 validation-error` se saldo insuficiente).
+  - Quando autenticado via `X-API-Key`, `account.merchantId` deve coincidir com o merchant autenticado (`403 forbidden` caso contrário).
+- **Partidas Dobradas (`referenceType = "MERCHANT_PAYOUT"`):**
+  - `DEBIT` na conta origem (`amountCents`);
+  - `CREDIT` na conta sistêmica `PLATFORM_FEE` (`payoutFeeCents`, quando `payoutFeeCents > 0`);
+  - `CREDIT` na conta sistêmica `ESCROW` (`netPayoutCents`).
+  - Emite evento `payout.settled` na tabela `outbox_events` (mesma `@Transactional`) e publica no SSE pós-commit.
+
+**Request:**
+```json
+{
+  "accountId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "amountCents": 5000,
+  "currency": "BRL",
+  "payoutMethod": "PIX",
+  "destinationKey": "financeiro@acmestore.com.br",
+  "description": "Saque diario conta merchant"
+}
+```
+
+**Response `201 Created` (`PayoutResponse`):**
+```json
+{
+  "id": "d4e5f6a7-1111-4222-8333-444455556666",
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "accountId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "accountType": "MERCHANT",
+  "holderName": "Acme Fintech Store Main",
+  "ledgerTransactionId": "c8d9e0f1-2222-4333-8444-555566667777",
+  "amountCents": 5000,
+  "payoutFeeCents": 0,
+  "netPayoutCents": 5000,
+  "accountBalanceAfterCents": 6625,
+  "currency": "BRL",
+  "payoutMethod": "PIX",
+  "destinationKey": "financeiro@acmestore.com.br",
+  "description": "Saque diario conta merchant",
+  "status": "SETTLED",
+  "idempotencyKey": "payout-key-001",
+  "correlationId": "4f3c9f62-8b9a-4f3b-9d1a-0192837465ab",
+  "createdAt": "2026-11-28T18:10:00Z"
+}
+```
+
+#### `GET /api/v1/payouts` (JWT ou `X-API-Key`) e `GET /api/v1/payouts/{id}` (JWT ou `X-API-Key`)
+
+- Quando autenticado via `X-API-Key`, `GET /api/v1/payouts` restringe automaticamente os resultados ao `merchantId` autenticado, e `GET /api/v1/payouts/{id}` valida ownership (`403 forbidden` se o payout pertencer a outro merchant; `404 resource-not-found` se inexistente).
+- **Query params opcionais (`GET /api/v1/payouts`):** `page` (`0`), `size` (`20`), `accountId` (`UUID`), `merchantId` (`UUID`), `payoutMethod` (`PIX` | `BANK_TRANSFER`).
+- **Response `200 OK` (`GET /api/v1/payouts`):** `PageResponse` (`{ items, page, size, totalElements, totalPages }`) contendo objetos `PayoutResponse` ordenados por `createdAt DESC`.
+- **Response `200 OK` (`GET /api/v1/payouts/{id}`):** retorna `PayoutResponse`.
 
 ---
 
