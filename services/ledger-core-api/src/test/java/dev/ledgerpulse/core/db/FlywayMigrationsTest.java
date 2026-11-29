@@ -28,13 +28,13 @@ class FlywayMigrationsTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void shouldApplyV1ThroughV6AndCreateAllCoreTablesAndPerformanceIndexes() {
+    void shouldApplyV1ThroughV7AndCreateAllCoreTablesAndPerformanceIndexes() {
         List<String> appliedVersions = Arrays.stream(flyway.info().applied())
                 .map(MigrationInfo::getVersion)
                 .map(Object::toString)
                 .toList();
 
-        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7");
 
         List<String> tables = jdbcTemplate.queryForList(
                 """
@@ -57,7 +57,8 @@ class FlywayMigrationsTest {
                 "outbox_events",
                 "risk_review_decisions",
                 "payment_refunds",
-                "reconciliation_reports"
+                "reconciliation_reports",
+                "payouts"
         );
 
         List<String> indexes = jdbcTemplate.queryForList(
@@ -74,7 +75,9 @@ class FlywayMigrationsTest {
                 "idx_payments_status_risk_created",
                 "idx_payments_payer_created",
                 "idx_payment_refunds_payment_created",
-                "idx_reconciliation_reports_created"
+                "idx_reconciliation_reports_created",
+                "idx_payouts_merchant_created",
+                "idx_payouts_account_created"
         );
     }
 
@@ -96,6 +99,9 @@ class FlywayMigrationsTest {
         assertBigintColumn("reconciliation_reports", "total_refunds_cents");
         assertBigintColumn("reconciliation_reports", "total_ledger_refunds_cents");
         assertBigintColumn("reconciliation_reports", "discrepancy_cents");
+        assertBigintColumn("payouts", "amount_cents");
+        assertBigintColumn("payouts", "payout_fee_cents");
+        assertBigintColumn("payouts", "net_payout_cents");
 
         Integer updatedAtInLedgerTx = jdbcTemplate.queryForObject(
                 """
@@ -143,6 +149,25 @@ class FlywayMigrationsTest {
                 txId,
                 UUID.randomUUID()
         );
+
+        UUID payoutTxId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO ledger_core.ledger_transactions (id, reference_type, reference_id, description, currency, correlation_id)
+                VALUES (?, 'MERCHANT_PAYOUT', ?, 'Schema check payout', 'BRL', 'corr-schema-payout-test')
+                """,
+                payoutTxId,
+                UUID.randomUUID()
+        );
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                """
+                INSERT INTO ledger_core.ledger_transactions (id, reference_type, reference_id, description, currency, correlation_id)
+                VALUES (?, 'INVALID_TYPE', ?, 'Invalid reference type', 'BRL', 'corr-schema-invalid')
+                """,
+                UUID.randomUUID(),
+                UUID.randomUUID()
+        )).isInstanceOf(DataIntegrityViolationException.class);
 
         assertThatThrownBy(() -> jdbcTemplate.update(
                 """
