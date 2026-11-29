@@ -78,7 +78,8 @@ export interface CreateAccountRequest {
 export type LedgerReferenceType =
   | 'PAYMENT_SETTLEMENT'
   | 'PAYMENT_REFUND'
-  | 'MANUAL_ADJUSTMENT';
+  | 'MANUAL_ADJUSTMENT'
+  | 'MERCHANT_PAYOUT';
 
 export type EntryDirection = 'DEBIT' | 'CREDIT';
 
@@ -305,7 +306,8 @@ export type SseDomainEventType =
   | 'payment.declined'
   | 'payment.refunded'
   | 'risk.feedback.recorded'
-  | 'reconciliation.completed';
+  | 'reconciliation.completed'
+  | 'payout.settled';
 
 export interface SseDomainEvent {
   eventId: string;
@@ -375,6 +377,41 @@ export interface ReconciliationReportResponse {
   correlationId: string;
   createdAt: string;
 }
+
+export type PayoutMethod = 'PIX' | 'BANK_TRANSFER';
+
+export type PayoutStatus = 'SETTLED';
+
+export interface CreatePayoutRequest {
+  accountId: string;
+  amountCents: number;
+  currency: string;
+  payoutMethod: PayoutMethod;
+  destinationKey: string;
+  description?: string | null;
+}
+
+export interface PayoutResponse {
+  id: string;
+  merchantId: string;
+  accountId: string;
+  accountType: AccountType;
+  holderName: string;
+  ledgerTransactionId: string;
+  amountCents: number;
+  payoutFeeCents: number;
+  netPayoutCents: number;
+  accountBalanceAfterCents: number;
+  currency: string;
+  payoutMethod: PayoutMethod;
+  destinationKey: string;
+  description?: string | null;
+  status: PayoutStatus;
+  idempotencyKey: string;
+  correlationId: string;
+  createdAt: string;
+}
+
 
 
 

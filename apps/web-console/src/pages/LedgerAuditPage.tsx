@@ -48,6 +48,7 @@ const REFERENCE_TYPE_OPTIONS: Array<{ value: LedgerReferenceType | ''; label: st
   { value: '', label: 'Todas as origens' },
   { value: 'PAYMENT_SETTLEMENT', label: 'PAYMENT_SETTLEMENT' },
   { value: 'PAYMENT_REFUND', label: 'PAYMENT_REFUND' },
+  { value: 'MERCHANT_PAYOUT', label: 'MERCHANT_PAYOUT' },
   { value: 'MANUAL_ADJUSTMENT', label: 'MANUAL_ADJUSTMENT' },
 ];
 
