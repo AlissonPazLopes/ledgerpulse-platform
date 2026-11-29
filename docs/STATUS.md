@@ -1,8 +1,8 @@
 # 📌 Estado Compartilhado do Projeto (`ledgerpulse-platform`)
 
-> **Atualizado em:** 25/11/2026  
-> **Fase Atual:** `Release v1.0.0 Pronta — Semana 6 Concluída (Dias 36–42 · Branch release/v1.0.0-observability-chaos-launch com 13 commits pronta para PR #6 e tag v1.0.0)`  
-> **Próximo Marco:** **Publicação & Clean Boot `v1.0.0`** (Push manual da branch, PR #6 via *Rebase and merge*, tag anotada `v1.0.0` e `docker compose up -d --build` + screenshots reais com Docker Desktop ativo)
+> **Atualizado em:** 28/11/2026  
+> **Fase Atual:** `Release v1.1.0 Pronta — Payouts em Partidas Dobradas, Payments & Refunds Explorer e Resiliência CI (Branch feat/v1.1-payouts-payments-explorer-ci com 10 commits para PR #7)`  
+> **Próximo Marco:** **PR #7 & CI Verde (`v1.1.0`)** (Push de `feat/v1.1-payouts-payments-explorer-ci`, abertura do PR #7 contra `main`, validação dos 5 jobs do GitHub Actions com retry no Maven Central e *Rebase and merge*)
 
 ---
 
@@ -26,7 +26,8 @@
 | **Semana 3** | `15–21` | Microsserviço Python `risk-engine-ai` (FastAPI + Scikit-Learn + `reason_codes`), Integração Resilience4j (Circuit Breaker + Fallback), Fluxo `MANUAL_REVIEW`, Central Antifraude UI | `01`, `02`, `03`, `04` | ✅ Dias 15–21 Concluídos |
 | **Semana 4** | `22–28` | Microsserviço `webhook-dispatcher` (Spring AMQP + Virtual Threads + HMAC-SHA256), Topologia Retry TTL + DLQ + Replay, Webhook Sink, Console DLQ + Simulador Checkout + Teste E2E | `01`, `02`, `03`, `04` | ✅ Dias 22–28 Concluídos |
 | **Semana 5** | `29–35` | Stream Real-Time via SSE, Estornos compensatórios (`REFUND`), Conciliação `@Scheduled` + CSV, Dashboard Real-Time + Rate Limiting Token Bucket Redis + Revisão Segurança/Índices | `01`, `02`, `03`, `04` | ✅ Dias 29–35 Concluídos |
-| **Semana 6** | `36–42` | Métricas Prometheus nos 3 serviços, Dashboards Grafana provisionados, Script Load & Chaos Testing, Documentação C4/Postman, Auditoria Docker Clean Run e Release `v1.0.0` | `00`, `01`, `02`, `03`, `04` | ✅ Dias 36–42 Concluídos (`v1.0.0` pronta; Docker live pendente) |
+| **Semana 6** | `36–42` | Métricas Prometheus nos 3 serviços, Dashboards Grafana provisionados, Script Load & Chaos Testing, Documentação C4/Postman, Auditoria Docker Clean Run e Release `v1.0.0` | `00`, `01`, `02`, `03`, `04` | ✅ Dias 36–42 Concluídos (Release `v1.0.0` em `main`) |
+| **Release v1.1.0** | `Pós-v1.0` | Payouts (`V7`, `MERCHANT_PAYOUT`, `payout.settled`), `/payments` + `RefundPaymentModal` + `CreatePayoutModal` e retry HTTP 429 do Maven no CI | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch `feat/v1.1-payouts-payments-explorer-ci` (10 commits · PR #7) |
 
 ---
 
@@ -39,6 +40,12 @@
 ---
 
 ## 4. 🔄 Último Handoff entre Chats
+
+- **28/11/2026 — Release `v1.1.0` Consolidada na Branch `feat/v1.1-payouts-payments-explorer-ci` (10 Commits · PR #7):**
+  - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.1` em `docs/contracts/` (`api-v1-overview.md` §4.19, `openapi-ledger-core-v1.yaml` `1.1.0`, `events-rabbitmq.md` `payout.settled`, `ledgerpulse.postman_collection.json` com 13 variáveis / 9 pastas / 40 requisições) e em `docs/architecture/` (`V7__create_payouts.sql` e métrica `ledger_payouts_total`).
+  - **Chat 02 (`dev-backend-ia`):** Implementou o módulo de **Payouts em Partidas Dobradas** (`V7__create_payouts.sql`, `LedgerReferenceType.MERCHANT_PAYOUT`, `Payout`, `PayoutMethod` `PIX`/`BANK_TRANSFER`, `PayoutService`, `PayoutController` em `/api/v1/payouts`, evento `payout.settled` e `ledger_payouts_total`). Verificação: `mvn -f services/ledger-core-api/pom.xml -B verify` (`58/58` no Surefire; `LedgerCoreTestcontainersIT` `1/1` skipped com Docker Desktop parado), além de regressão `webhook-dispatcher` (`15/15`) e `risk-engine-ai` (`11/11` + `ruff`).
+  - **Chat 03 (`dev-frontend-ux`):** Criou o explorer `/payments` (`PaymentsExplorerPage` + `RefundPaymentModal`), integrou `CreatePayoutModal` + histórico em `AccountsPage` e adicionou suporte SSE a `payout.settled` e `MERCHANT_PAYOUT` no `LiveEventFeed` e `LedgerAuditPage`. Verificação: `npm --prefix apps/web-console test` (`9` arquivos / `15` testes), `typecheck` e `build` (`vite v6.4.6`, `2035` módulos).
+  - **Chat 04 (`devops-qa-guardiao`):** Adicionou `MAVEN_OPTS` com retries HTTP contra erros transitórios `429 Too Many Requests` do Maven Central em `.github/workflows/ci.yml` (`ledger-core-api` e `webhook-dispatcher`) e atualizou o `README.md` para a `v1.1.0`. Verificações de `docker compose config --quiet`, `--self-test` dos scripts Python e validação JSON passaram.
 
 - **25/11/2026 — Semana 6 / Release `v1.0.0` (Dias 36–42) Consolidada na Branch `release/v1.0.0-observability-chaos-launch`:**
   - **Chat 01 (C4 Finais, Postman v2.1 & Catálogo de Métricas):** Criou [ledgerpulse.postman_collection.json](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/ledgerpulse.postman_collection.json) (`12` variáveis, `8` pastas, `37` requisições) e [03-troubleshooting-e-operacao.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/architecture/03-troubleshooting-e-operacao.md) com catálogo oficial Prometheus + queries PromQL, e finalizou os diagramas C4 (`9` containers) em [00-visao-arquitetural.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/architecture/00-visao-arquitetural.md) e o índice em [docs/contracts/README.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/README.md).
