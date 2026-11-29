@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  ArrowDownToLine,
   CheckCircle2,
   Filter,
   Lock,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { CreateAccountModal } from '../components/CreateAccountModal';
+import { CreatePayoutModal } from '../components/CreatePayoutModal';
 import { PaginationControls } from '../components/PaginationControls';
 import { ProblemDetailAlert } from '../components/ProblemDetailAlert';
 import { useAuth } from '../context/AuthContext';
@@ -18,7 +20,15 @@ import { ACCOUNT_STATUS_BADGE_MAP, ACCOUNT_TYPE_BADGE_MAP } from '../lib/domainB
 import { formatDateTimeParts, isValidUuid, truncateId } from '../lib/formatters';
 import { ApiError } from '../lib/httpClient';
 import { accountsService } from '../services/accountsService';
-import type { Account, AccountType, PageResponse, ProblemDetail } from '../types/api';
+import { payoutsService, type CreatePayoutResult } from '../services/payoutsService';
+import type {
+  Account,
+  AccountType,
+  PageResponse,
+  PayoutMethod,
+  PayoutResponse,
+  ProblemDetail,
+} from '../types/api';
 
 interface AccountsFiltersState {
   accountType: AccountType | '';
@@ -41,6 +51,7 @@ const ACCOUNT_TYPE_FILTER_OPTIONS: Array<{ value: AccountType | ''; label: strin
 export function AccountsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
+  const canPayout = user?.role === 'ADMIN' || user?.role === 'ANALYST';
 
   const [draftFilters, setDraftFilters] = useState<AccountsFiltersState>(INITIAL_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<AccountsFiltersState>(INITIAL_FILTERS);
@@ -56,6 +67,16 @@ export function AccountsPage() {
   const [createdBannerAccount, setCreatedBannerAccount] = useState<Account | null>(null);
   const [inspectedAccount, setInspectedAccount] = useState<Account | null>(null);
   const [isInspectingId, setIsInspectingId] = useState<string | null>(null);
+
+  // Payouts state
+  const [payoutsPage, setPayoutsPage] = useState(0);
+  const [payoutsSize, setPayoutsSize] = useState(10);
+  const [payoutMethodFilter, setPayoutMethodFilter] = useState<PayoutMethod | ''>('');
+  const [payoutsData, setPayoutsData] = useState<PageResponse<PayoutResponse> | null>(null);
+  const [payoutsLoading, setPayoutsLoading] = useState(true);
+  const [payoutsProblem, setPayoutsProblem] = useState<ProblemDetail | null>(null);
+  const [payoutTargetAccount, setPayoutTargetAccount] = useState<Account | null>(null);
+  const [lastPayoutResult, setLastPayoutResult] = useState<CreatePayoutResult | null>(null);
 
   const loadAccounts = useCallback(async () => {
     setIsLoading(true);
@@ -92,6 +113,41 @@ export function AccountsPage() {
   useEffect(() => {
     void loadAccounts();
   }, [loadAccounts]);
+
+  const loadPayouts = useCallback(async () => {
+    setPayoutsLoading(true);
+    setPayoutsProblem(null);
+
+    try {
+      const response = await payoutsService.listPayouts({
+        page: payoutsPage,
+        size: payoutsSize,
+        payoutMethod: payoutMethodFilter,
+      });
+      setPayoutsData(response);
+    } catch (error) {
+      setPayoutsData(null);
+      if (error instanceof ApiError) {
+        setPayoutsProblem(error.problem);
+      } else {
+        setPayoutsProblem({
+          type: 'https://ledgerpulse.dev/errors/unexpected',
+          title: 'Erro ao carregar histórico de payouts',
+          status: 500,
+          detail: 'Falha inesperada ao consultar /api/v1/payouts.',
+          instance: '/api/v1/payouts',
+          correlationId: 'unavailable',
+          timestamp: new Date().toISOString(),
+        });
+      }
+    } finally {
+      setPayoutsLoading(false);
+    }
+  }, [payoutsPage, payoutsSize, payoutMethodFilter]);
+
+  useEffect(() => {
+    void loadPayouts();
+  }, [loadPayouts]);
 
   const handleApplyFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -136,6 +192,17 @@ export function AccountsPage() {
       setPage(0);
     } else {
       void loadAccounts();
+    }
+  };
+
+  const handlePayoutCreated = (result: CreatePayoutResult) => {
+    setPayoutTargetAccount(null);
+    setLastPayoutResult(result);
+    void loadAccounts();
+    if (payoutsPage !== 0) {
+      setPayoutsPage(0);
+    } else {
+      void loadPayouts();
     }
   };
 
@@ -197,11 +264,47 @@ export function AccountsPage() {
         >
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
           <p>
-            <strong>Permissão somente leitura ({user?.role ?? 'OPERADOR'}):</strong> você pode
-            consultar todas as contas e saldos, porém a criação de contas via{' '}
-            <code className="text-amber-100">POST /api/v1/accounts</code> é exclusiva do perfil{' '}
-            <code className="text-amber-100">ADMIN</code>.
+            <strong>Permissão {user?.role ?? 'OPERADOR'}:</strong>{' '}
+            {canPayout
+              ? 'você pode consultar contas e solicitar saques (POST /api/v1/payouts), porém a criação de contas via POST /api/v1/accounts é exclusiva do perfil ADMIN.'
+              : 'acesso somente leitura — criação de contas e saques (payouts) exigem permissões elevadas.'}
           </p>
+        </div>
+      )}
+
+      {/* Payout Success Feedback */}
+      {lastPayoutResult && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>
+              Saque <strong>{lastPayoutResult.payout.payoutMethod}</strong> de{' '}
+              <code className="font-mono font-bold">
+                {formatCurrencyFromCents(lastPayoutResult.payout.amountCents, 'BRL')}
+              </code>{' '}
+              (líquido{' '}
+              <code className="font-mono text-emerald-200">
+                {formatCurrencyFromCents(lastPayoutResult.payout.netPayoutCents, 'BRL')}
+              </code>
+              ) liquidado para <strong>{lastPayoutResult.payout.destinationKey}</strong>.
+            </span>
+            {lastPayoutResult.idempotentReplay && (
+              <span className="rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-200">
+                X-Idempotent-Replay: true
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de saque"
+            onClick={() => setLastPayoutResult(null)}
+            className="rounded p-1 text-emerald-300 hover:bg-emerald-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
@@ -495,14 +598,35 @@ export function AccountsPage() {
                         </td>
 
                         <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                          <button
-                            type="button"
-                            disabled={isInspectingId === account.id}
-                            onClick={() => void handleInspectAccount(account.id)}
-                            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:border-sky-500/40 hover:text-sky-200 disabled:opacity-50"
-                          >
-                            {isInspectingId === account.id ? 'Consultando...' : 'Consultar'}
-                          </button>
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isInspectingId === account.id}
+                              onClick={() => void handleInspectAccount(account.id)}
+                              className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:border-sky-500/40 hover:text-sky-200 disabled:opacity-50"
+                            >
+                              {isInspectingId === account.id ? 'Consultando...' : 'Consultar'}
+                            </button>
+
+                            {account.status === 'ACTIVE' &&
+                              (account.accountType === 'MERCHANT' ||
+                                account.accountType === 'RECIPIENT') && (
+                                <button
+                                  type="button"
+                                  disabled={!canPayout}
+                                  onClick={() => setPayoutTargetAccount(account)}
+                                  title={
+                                    canPayout
+                                      ? `Solicitar saque para ${account.holderName}`
+                                      : 'Saques restritos aos perfis ADMIN e ANALYST'
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                                >
+                                  <ArrowDownToLine className="h-3 w-3" />
+                                  <span>Sacar</span>
+                                </button>
+                              )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -529,10 +653,187 @@ export function AccountsPage() {
         )}
       </section>
 
+      {/* Payouts History Section */}
+      <section
+        aria-label="Histórico de Payouts (Saques)"
+        className="overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/60"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 px-5 py-4">
+          <div>
+            <h3 className="text-sm font-semibold text-white">
+              Histórico de Payouts (Saques)
+            </h3>
+            <p className="text-xs text-slate-400">
+              Liquidações bancárias via <code className="text-emerald-300">PIX</code> e{' '}
+              <code className="text-sky-300">BANK_TRANSFER</code> (
+              <code>GET /api/v1/payouts</code>)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filtrar payouts por método"
+              value={payoutMethodFilter}
+              onChange={(e) => {
+                setPayoutMethodFilter(e.target.value as PayoutMethod | '');
+                setPayoutsPage(0);
+              }}
+              className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="">Todos os métodos</option>
+              <option value="PIX">PIX</option>
+              <option value="BANK_TRANSFER">BANK_TRANSFER</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => void loadPayouts()}
+              disabled={payoutsLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${payoutsLoading ? 'animate-spin' : ''}`} />
+              <span>Atualizar</span>
+            </button>
+          </div>
+        </div>
+
+        {payoutsProblem && (
+          <div className="p-4">
+            <ProblemDetailAlert problem={payoutsProblem} onRetry={() => void loadPayouts()} />
+          </div>
+        )}
+
+        {payoutsLoading && (
+          <div className="space-y-3 p-5">
+            {[1, 2].map((row) => (
+              <div
+                key={row}
+                className="h-12 animate-pulse rounded-xl border border-slate-800/80 bg-slate-950/60"
+              />
+            ))}
+          </div>
+        )}
+
+        {!payoutsLoading && !payoutsProblem && (payoutsData?.items.length ?? 0) === 0 && (
+          <div className="px-6 py-10 text-center text-xs text-slate-400">
+            Nenhum payout registrado até o momento. Clique em <strong>Sacar</strong> em uma conta
+            ativa <code>MERCHANT</code> ou <code>RECIPIENT</code> com saldo disponível.
+          </div>
+        )}
+
+        {!payoutsLoading && !payoutsProblem && (payoutsData?.items.length ?? 0) > 0 && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-800 text-left text-xs">
+                <thead className="bg-slate-950/70 text-[11px] uppercase tracking-wider text-slate-400">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Data / Conta
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Método & Destino
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right font-semibold">
+                      Bruto
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right font-semibold">
+                      Tarifa
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right font-semibold">
+                      Líquido
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right font-semibold">
+                      Saldo Pós-Saque
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Status / Ledger
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {payoutsData?.items.map((payout) => {
+                    const currency = parseSupportedCurrency(payout.currency);
+                    const dateParts = formatDateTimeParts(payout.createdAt);
+
+                    return (
+                      <tr key={payout.id} className="hover:bg-slate-800/35">
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-white">{payout.holderName}</p>
+                          <p className="mt-0.5 text-[11px] text-slate-400">{dateParts.local}</p>
+                        </td>
+
+                        <td className="px-4 py-3">
+                          <span className="inline-flex rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                            {payout.payoutMethod}
+                          </span>
+                          <p className="mt-1 font-mono text-[11px] text-slate-300">
+                            {payout.destinationKey}
+                          </p>
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-semibold text-white">
+                          {formatCurrencyFromCents(payout.amountCents, currency)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-amber-300">
+                          {formatCurrencyFromCents(payout.payoutFeeCents, currency)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-mono font-bold text-emerald-300">
+                          {formatCurrencyFromCents(payout.netPayoutCents, currency)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-slate-300">
+                          {formatCurrencyFromCents(payout.accountBalanceAfterCents, currency)}
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <span className="inline-flex rounded border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                            {payout.status}
+                          </span>
+                          <p
+                            title={payout.ledgerTransactionId}
+                            className="mt-1 font-mono text-[11px] text-slate-500"
+                          >
+                            tx: {truncateId(payout.ledgerTransactionId)}
+                          </p>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {payoutsData && (
+              <PaginationControls
+                page={payoutsData.page}
+                size={payoutsData.size}
+                totalElements={payoutsData.totalElements}
+                totalPages={payoutsData.totalPages}
+                isLoading={payoutsLoading}
+                onPageChange={(nextPage) => setPayoutsPage(nextPage)}
+                onSizeChange={(nextSize) => {
+                  setPayoutsSize(nextSize);
+                  setPayoutsPage(0);
+                }}
+              />
+            )}
+          </>
+        )}
+      </section>
+
       <CreateAccountModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onCreated={handleAccountCreated}
+      />
+
+      <CreatePayoutModal
+        account={payoutTargetAccount}
+        isOpen={Boolean(payoutTargetAccount)}
+        onClose={() => setPayoutTargetAccount(null)}
+        onPayoutCreated={handlePayoutCreated}
       />
     </div>
   );

@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Receipt,
   Scale,
   ShieldAlert,
   Webhook,
@@ -62,6 +63,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Simulador Checkout',
     subtitle: 'Cobrança, Split & Idemp.',
     icon: CreditCard,
+  },
+  {
+    to: '/payments',
+    label: 'Pagamentos & Estornos',
+    subtitle: 'Splits & Refunds',
+    icon: Receipt,
   },
   {
     to: '/reconciliation',
