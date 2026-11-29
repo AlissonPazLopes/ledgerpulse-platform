@@ -1,4 +1,4 @@
-# 💳 LedgerPulse Platform (`v1.0.0`)
+# 💳 LedgerPulse Platform (`v1.1.0`)
 
 [![LedgerPulse CI](https://img.shields.io/badge/CI-LedgerPulse_CI_(5_Jobs)-2ea44f?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![Java 21](https://img.shields.io/badge/Java-21_LTS-ED8B00?logo=openjdk&logoColor=white)](services/ledger-core-api/pom.xml)
@@ -6,13 +6,13 @@
 [![React 18 + TS](https://img.shields.io/badge/React-18_%2B_TypeScript-61DAFB?logo=react&logoColor=111)](apps/web-console/package.json)
 [![Docker Compose](https://img.shields.io/badge/Docker_Compose-9_Containers-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-> **Plataforma Fintech B2B Distribuída & Full-Stack** — Double-Entry Ledger imutável, Split de Marketplace em centavos inteiros, Antifraude híbrido com IA (Java + Python/Scikit-Learn + Resilience4j), Transactional Outbox, Webhooks HMAC-SHA256 com Virtual Threads & DLQ no RabbitMQ, Dashboard Real-Time via SSE e Observabilidade provisionada com Prometheus + Grafana.
+> **Plataforma Fintech B2B Distribuída & Full-Stack** — Double-Entry Ledger imutável, Split de Marketplace e Payouts (`PIX` / `BANK_TRANSFER`) em centavos inteiros, Antifraude híbrido com IA (Java + Python/Scikit-Learn + Resilience4j), Transactional Outbox, Webhooks HMAC-SHA256 com Virtual Threads & DLQ no RabbitMQ, Dashboard Real-Time via SSE e Observabilidade provisionada com Prometheus + Grafana.
 
 ---
 
 ## 🎯 Diferenciais de Engenharia
 
-- **Double-Entry Ledger Imutável (Partidas Dobradas):** Todo pagamento e estorno (`REFUND` / `PARTIALLY_REFUNDED`) gera lançamentos compensatórios append-only garantindo $\sum \text{Débitos} = \sum \text{Créditos}$, sem `UPDATE` ou `DELETE` em `ledger_entries`.
+- **Double-Entry Ledger Imutável (Partidas Dobradas):** Todo pagamento, estorno (`REFUND` / `PARTIALLY_REFUNDED`) e **payout em partidas dobradas (`POST/GET /api/v1/payouts` via `PIX` ou `BANK_TRANSFER`)** gera lançamentos append-only garantindo $\sum \text{Débitos} = \sum \text{Créditos}$, sem `UPDATE` ou `DELETE` em `ledger_entries`.
 - **Zero Ponto Flutuante Monetário:** Todos os valores monetários trafegam e persistem estritamente em centavos inteiros (`BIGINT` no PostgreSQL, `long` em Java, `int` em Python, `number` inteiro em TypeScript).
 - **Concorrência & Idempotência Distribuída:** Saldos protegidos por `@Version` (*Optimistic Locking* retornando `HTTP 409` em corrida) e `Idempotency-Key` com lock distribuído no Redis + hash SHA-256 canônico (`X-Idempotent-Replay: true`).
 - **Antifraude Poliglota com Resiliência (`Resilience4j`):** `ledger-core-api` (Java 21) consulta `risk-engine-ai` (Python FastAPI + `IsolationForest` + `RandomForestClassifier` + regras determinísticas) protegido por Timeout, Retry e Circuit Breaker com fallback seguro para `MANUAL_REVIEW` (`RISK_ENGINE_UNAVAILABLE`).
@@ -47,17 +47,17 @@ flowchart LR
 
 ## 📦 Matriz de Módulos, Containers & Portas
 
-| Serviço / Container | Caminho / Imagem | Stack Principal | Porta Host → Container | Health / Acesso |
-| :--- | :--- | :--- | :---: | :--- |
-| **`ledger-core-api`** | `services/ledger-core-api` | Java 21, Spring Boot 3.3+, Security JWT/API Key, JPA/Flyway, Resilience4j, Micrometer | `8080` → `8080` | `http://localhost:8080/api/v1/health` |
-| **`risk-engine-ai`** | `services/risk-engine-ai` | Python 3.12 (`3.13` local), FastAPI, Pydantic v2, Scikit-Learn, Ruff, Pytest | `8001` → `8001` | `http://localhost:8001/health` |
-| **`webhook-dispatcher`** | `services/webhook-dispatcher` | Java 21 (Virtual Threads), Spring AMQP, HMAC-SHA256, Flyway, Micrometer | `8082` → `8082` | `http://localhost:8082/api/v1/health` |
-| **`web-console`** | `apps/web-console` | React 18, TypeScript strict, Vite, Tailwind CSS, Recharts, Vitest + RTL | `5173` → `80` | `http://localhost:5173` |
-| **`postgres`** | `postgres:16-alpine` | PostgreSQL 16 (database `ledgerpulse`, schemas `ledger_core` & `webhooks`) | `5432` → `5432` | `pg_isready` (`infra/postgres/init/`) |
-| **`redis`** | `redis:7-alpine` | Redis 7 (AOF ativo — Idempotência & Rate Limit Token Bucket) | `6379` → `6379` | `redis-cli ping` |
-| **`rabbitmq`** | `rabbitmq:3-management-alpine` | RabbitMQ 3 + Management UI (`ledger.events`, `ledger.retry.*`, `ledger.webhooks.dlq`) | `5672` / `15672` | `http://localhost:15672` |
-| **`prometheus`** | `prom/prometheus:v2.55.1` | Scrape de métricas a cada `10s` (`infra/prometheus/prometheus.yml`) | `9090` → `9090` | `http://localhost:9090/targets` |
-| **`grafana`** | `grafana/grafana:11.3.0` | Dashboards & datasource Prometheus provisionados automaticamente | `3000` → `3000` | `http://localhost:3000` |
+| Serviço / Container | Caminho / Imagem | Stack Principal | Porta Host → Container | Health / Acesso | Responsabilidade |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| **`ledger-core-api`** | `services/ledger-core-api` | Java 21, Spring Boot 3.3+, Security JWT/API Key, JPA/Flyway, Resilience4j, Micrometer | `8080` → `8080` | `http://localhost:8080/api/v1/health` | Contas, Ledger Partidas Dobradas, Pagamentos, Split, Estornos, **Payouts (`PIX`/`BANK_TRANSFER`)**, Outbox, Conciliação e SSE. |
+| **`risk-engine-ai`** | `services/risk-engine-ai` | Python 3.12 (`3.13` local), FastAPI, Pydantic v2, Scikit-Learn, Ruff, Pytest | `8001` → `8001` | `http://localhost:8001/health` | Inferência antifraude ML (`IsolationForest` + `RandomForest`) + regras determinísticas. |
+| **`webhook-dispatcher`** | `services/webhook-dispatcher` | Java 21 (Virtual Threads), Spring AMQP, HMAC-SHA256, Flyway, Micrometer | `8082` → `8082` | `http://localhost:8082/api/v1/health` | Consumo RabbitMQ, assinatura HMAC-SHA256, retries exponenciais, DLQ e replay. |
+| **`web-console`** | `apps/web-console` | React 18, TypeScript strict, Vite, Tailwind CSS, Recharts, Vitest + RTL | `5173` → `80` | `http://localhost:5173` | Dashboard SSE, **Pagamentos & Estornos (`/payments`)**, Auditoria do Ledger, Revisão Antifraude, Console DLQ, Conciliação e Simulador Checkout. |
+| **`postgres`** | `postgres:16-alpine` | PostgreSQL 16 (database `ledgerpulse`, schemas `ledger_core` & `webhooks`) | `5432` → `5432` | `pg_isready` (`infra/postgres/init/`) | Persistência transacional append-only do Ledger, Outbox e entregas Webhook. |
+| **`redis`** | `redis:7-alpine` | Redis 7 (AOF ativo) | `6379` → `6379` | `redis-cli ping` | Lock/cache de `Idempotency-Key` e Rate Limiting Token Bucket. |
+| **`rabbitmq`** | `rabbitmq:3-management-alpine` | RabbitMQ 3 + Management UI (`ledger.events`, `ledger.retry.*`, `ledger.webhooks.dlq`) | `5672` / `15672` | `http://localhost:15672` | Backbone assíncrono de eventos com filas de retry TTL e DLQ. |
+| **`prometheus`** | `prom/prometheus:v2.55.1` | Scrape de métricas a cada `10s` (`infra/prometheus/prometheus.yml`) | `9090` → `9090` | `http://localhost:9090/targets` | Coleta e armazenamento de séries temporais dos 3 serviços. |
+| **`grafana`** | `grafana/grafana:11.3.0` | Dashboards & datasource Prometheus provisionados automaticamente | `3000` → `3000` | `http://localhost:3000` | Visualização zero-click de throughput, latência p95, Circuit Breaker e DLQ. |
 
 ---
 
@@ -147,6 +147,7 @@ Todas as suítes rodam automaticamente no pipeline [LedgerPulse CI](.github/work
 | Visão | Endpoint / Tela | Placeholder de Evidência |
 | :--- | :--- | :--- |
 | **Dashboard Executivo Real-Time (SSE)** | `http://localhost:5173/` | `<!-- ![Dashboard Executivo Real-Time](docs/assets/web-dashboard-sse.png) -->` *(Capturar KPIs, gráficos Recharts e feed SSE ao vivo)* |
+| **Pagamentos & Estornos (`v1.1`)** | `http://localhost:5173/payments` | `<!-- ![Pagamentos e Estornos](docs/assets/web-payments-refunds.png) -->` *(Capturar listagem de pagamentos e modal de estorno total/parcial)* |
 | **Auditoria Double-Entry Ledger** | `http://localhost:5173/ledger` | `<!-- ![Auditoria Double-Entry Ledger](docs/assets/web-ledger-audit.png) -->` *(Capturar drawer exibindo lançamentos DEBIT/CREDIT balanceados)* |
 | **Central Antifraude & Revisão Manual** | `http://localhost:5173/fraud-review` | `<!-- ![Central Antifraude](docs/assets/web-fraud-review.png) -->` *(Capturar medidor de risco ML e chips de reasonCodes)* |
 | **Console Webhooks & Replay DLQ** | `http://localhost:5173/webhooks` | `<!-- ![Console Webhooks e DLQ](docs/assets/web-webhooks-dlq.png) -->` *(Capturar histórico HMAC-SHA256, modo Sink e replay DLQ)* |
