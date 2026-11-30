@@ -12,10 +12,11 @@ from app.schemas import (
     RiskBatchEvaluateResponse,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
+    RiskExplainResponse,
     RiskHealthResponse,
     RiskRulesCatalogResponse,
 )
-from app.scoring.engine import score_payment_risk
+from app.scoring.engine import explain_payment_risk, score_payment_risk
 from app.scoring.rules import get_rule_catalog
 
 logger = logging.getLogger("risk-engine-ai")
@@ -28,6 +29,7 @@ _DECISION_COUNTS: dict[str, int] = {
     "BLOCK": 0,
 }
 _BATCH_EVALUATION_COUNT = 0
+_EXPLAIN_COUNT = 0
 _HISTOGRAM_BUCKETS: tuple[tuple[str, float], ...] = (
     ("0.005", 0.005),
     ("0.01", 0.01),
@@ -58,6 +60,12 @@ def _record_batch_evaluation_metric() -> None:
     global _BATCH_EVALUATION_COUNT
     with _METRICS_LOCK:
         _BATCH_EVALUATION_COUNT += 1
+
+
+def _record_explain_metric() -> None:
+    global _EXPLAIN_COUNT
+    with _METRICS_LOCK:
+        _EXPLAIN_COUNT += 1
 
 
 @router.get("/health", response_model=RiskHealthResponse, tags=["Health"])
@@ -162,12 +170,32 @@ def evaluate_risk_batch(
     )
 
 
+@router.post("/v1/risk/explain", response_model=RiskExplainResponse, tags=["Risk"])
+def explain_risk(
+    payload: RiskEvaluateRequest,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+) -> RiskExplainResponse:
+    bundle = load_model_bundle()
+    result = explain_payment_risk(payload, bundle)
+    _record_explain_metric()
+    logger.info(
+        "Explained payment_id=%s decision=%s risk_score=%d rules=%d correlationId=%s",
+        payload.payment_id,
+        result.decision,
+        result.risk_score,
+        len(result.triggered_rules),
+        x_correlation_id or "",
+    )
+    return result
+
+
 @router.get("/metrics", tags=["Observability"])
 def get_metrics() -> Response:
     bundle = load_model_bundle()
     with _METRICS_LOCK:
         counts = dict(_DECISION_COUNTS)
         batch_count = _BATCH_EVALUATION_COUNT
+        explain_count = _EXPLAIN_COUNT
         bucket_counts = dict(_LATENCY_BUCKET_COUNTS)
         latency_sum = _LATENCY_SUM_SECONDS
         latency_count = _LATENCY_COUNT
@@ -186,6 +214,9 @@ def get_metrics() -> Response:
         "# HELP risk_batch_evaluation_total Total batch risk evaluation requests",
         "# TYPE risk_batch_evaluation_total counter",
         f"risk_batch_evaluation_total {batch_count}",
+        "# HELP risk_explain_total Total fraud risk explainability requests",
+        "# TYPE risk_explain_total counter",
+        f"risk_explain_total {explain_count}",
         "# HELP risk_evaluation_latency_seconds Risk evaluation duration histogram",
         "# TYPE risk_evaluation_latency_seconds histogram",
     ])

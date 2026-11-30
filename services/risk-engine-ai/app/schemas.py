@@ -121,3 +121,34 @@ class RiskBatchEvaluateResponse(BaseModel):
     max_risk_score: Annotated[int, Field(ge=0, le=100)]
     model_version: str
     results: list[RiskEvaluateResponse]
+
+
+class TriggeredRuleDetail(BaseModel):
+    code: ReasonCode
+    score_boost: Annotated[int, Field(ge=1, le=100)]
+    description: str
+
+
+class RiskExplainFeatureValues(BaseModel):
+    amount_cents: Annotated[int, Field(gt=0)]
+    velocity_1h: Annotated[int, Field(ge=0)]
+    hour_of_day: Annotated[int, Field(ge=0, le=23)]
+    account_age_days: Annotated[int, Field(ge=0)]
+    payment_method_code: Annotated[int, Field(ge=0, le=2)]
+    is_foreign_ip: Annotated[int, Field(ge=0, le=1)]
+
+
+class RiskExplainResponse(BaseModel):
+    risk_score: Annotated[int, Field(ge=0, le=100)]
+    decision: RiskDecisionCode
+    reason_codes: list[ReasonCode]
+    model_version: str
+    review_threshold: Annotated[int, Field(ge=0, le=100)]
+    block_threshold: Annotated[int, Field(ge=0, le=100)]
+    random_forest_fraud_probability: Annotated[float, Field(ge=0.0, le=1.0)]
+    random_forest_points: Annotated[int, Field(ge=0, le=45)]
+    isolation_forest_anomaly: bool
+    isolation_forest_points: Annotated[int, Field(ge=0, le=15)]
+    deterministic_rules_boost: Annotated[int, Field(ge=0)]
+    triggered_rules: list[TriggeredRuleDetail]
+    feature_values: RiskExplainFeatureValues
