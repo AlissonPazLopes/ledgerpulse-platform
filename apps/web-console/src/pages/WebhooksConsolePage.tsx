@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  Activity,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Send,
   ShieldAlert,
   Webhook,
   X,
@@ -42,6 +44,8 @@ import type {
   WebhookDeliveryStatus,
   WebhookEndpoint,
   WebhookEndpointStatus,
+  WebhookSummaryResponse,
+  WebhookTestPingResponse,
 } from '../types/api';
 
 type DeliveryStatusFilter = WebhookDeliveryStatus | '';
@@ -125,6 +129,14 @@ export function WebhooksConsolePage() {
   const [batchReplaying, setBatchReplaying] = useState(false);
   const [batchReplayBanner, setBatchReplayBanner] = useState<BatchDlqReplayResponse | null>(null);
 
+  // Summary KPIs & Test Ping (v1.3)
+  const [summary, setSummary] = useState<WebhookSummaryResponse | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [pingingEndpointId, setPingingEndpointId] = useState<string | null>(null);
+  const [pingResultsByEndpoint, setPingResultsByEndpoint] = useState<
+    Record<string, WebhookTestPingResponse>
+  >({});
+
   const loadEndpoints = useCallback(async () => {
     setEndpointsLoading(true);
     setEndpointsProblem(null);
@@ -197,10 +209,24 @@ export function WebhooksConsolePage() {
     }
   }, [page, size, appliedFilters]);
 
+  const loadSummary = useCallback(async () => {
+    setSummaryLoading(true);
+
+    try {
+      const response = await webhooksService.getWebhookSummary();
+      setSummary(response);
+    } catch {
+      setSummary(null);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadEndpoints();
     void loadSinkMode();
-  }, [loadEndpoints, loadSinkMode]);
+    void loadSummary();
+  }, [loadEndpoints, loadSinkMode, loadSummary]);
 
   useEffect(() => {
     void loadDeliveries();
@@ -272,6 +298,7 @@ export function WebhooksConsolePage() {
       const result = await webhooksService.replayDlqDelivery(deliveryId);
       setReplayBanner(result);
       await loadDeliveries();
+      void loadSummary();
     } catch (error) {
       setReplayProblem(
         error instanceof ApiError
@@ -290,6 +317,7 @@ export function WebhooksConsolePage() {
     setIsEndpointModalOpen(false);
     setCreatedEndpointBanner(endpoint);
     void loadEndpoints();
+    void loadSummary();
   };
 
   const handleToggleEndpointStatus = async (endpoint: WebhookEndpoint) => {
@@ -306,6 +334,7 @@ export function WebhooksConsolePage() {
       const updated = await webhooksService.updateEndpointStatus(endpoint.id, nextStatus);
       setEndpoints((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setStatusBannerEndpoint(updated);
+      void loadSummary();
     } catch (error) {
       setEndpointActionProblem(
         error instanceof ApiError
@@ -381,6 +410,7 @@ export function WebhooksConsolePage() {
       });
       setBatchReplayBanner(result);
       await loadDeliveries();
+      void loadSummary();
     } catch (error) {
       setReplayProblem(
         error instanceof ApiError
@@ -392,6 +422,32 @@ export function WebhooksConsolePage() {
       );
     } finally {
       setBatchReplaying(false);
+    }
+  };
+
+  const handleTestPingEndpoint = async (endpointId: string) => {
+    if (!canOperate) return;
+
+    setPingingEndpointId(endpointId);
+    setEndpointActionProblem(null);
+
+    try {
+      const result = await webhooksService.testPingEndpoint(endpointId);
+      setPingResultsByEndpoint((prev) => ({
+        ...prev,
+        [endpointId]: result,
+      }));
+    } catch (error) {
+      setEndpointActionProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao executar test ping HMAC no endpoint.',
+              `/api/v1/webhooks/endpoints/${endpointId}/test-ping`,
+            ),
+      );
+    } finally {
+      setPingingEndpointId(null);
     }
   };
 
@@ -421,6 +477,7 @@ export function WebhooksConsolePage() {
               void loadEndpoints();
               void loadSinkMode();
               void loadDeliveries();
+              void loadSummary();
             }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300"
           >
@@ -633,6 +690,89 @@ export function WebhooksConsolePage() {
         </div>
       )}
 
+      {/* Summary KPI Strip (v1.3) */}
+      {(summaryLoading || summary) && (
+        <section
+          aria-label="Resumo operacional de webhooks"
+          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
+        >
+          {summaryLoading && !summary ? (
+            [1, 2, 3, 4, 5].map((skeleton) => (
+              <div
+                key={skeleton}
+                className="h-20 animate-pulse rounded-2xl border border-slate-800 bg-slate-900/60"
+              />
+            ))
+          ) : summary ? (
+            <>
+              <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  Endpoints
+                </p>
+                <p className="mt-1 font-mono text-2xl font-bold text-white">
+                  {summary.totalEndpoints}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                  <span className="text-emerald-300">{summary.activeEndpoints} ativos</span> ·{' '}
+                  <span className="text-amber-300">{summary.pausedEndpoints} pausados</span>
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  Total de Entregas
+                </p>
+                <p className="mt-1 font-mono text-2xl font-bold text-white">
+                  {summary.totalDeliveries}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                  Outbox + Virtual Threads
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-300">
+                  Entregues
+                </p>
+                <p className="mt-1 font-mono text-2xl font-bold text-emerald-300">
+                  {summary.deliveredCount}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-emerald-200/75">
+                  HTTP 2xx confirmado
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-rose-300">
+                  Dead-Letter (DLQ)
+                </p>
+                <p className="mt-1 font-mono text-2xl font-bold text-rose-300">
+                  {summary.dlqCount}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                  {summary.retryingCount} retry · {summary.pendingCount} pendente(s)
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-sky-300">
+                    Latência Média
+                  </p>
+                  <Activity className="h-3.5 w-3.5 text-sky-300" />
+                </div>
+                <p className="mt-1 font-mono text-2xl font-bold text-sky-200">
+                  {summary.averageLatencyMs.toFixed(1)} ms
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                  Tempo médio de entrega
+                </p>
+              </div>
+            </>
+          ) : null}
+        </section>
+      )}
+
       {/* Top Grid: Endpoints Summary + Sink Mode Panel */}
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-5 lg:col-span-7">
@@ -677,6 +817,7 @@ export function WebhooksConsolePage() {
             <div className="mt-4 space-y-2.5">
               {endpoints.map((ep) => {
                 const statusBadge = WEBHOOK_ENDPOINT_STATUS_BADGE_MAP[ep.status];
+                const pingResult = pingResultsByEndpoint[ep.id];
                 return (
                   <article
                     key={ep.id}
@@ -707,6 +848,24 @@ export function WebhooksConsolePage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!canOperate || pingingEndpointId === ep.id}
+                          onClick={() => void handleTestPingEndpoint(ep.id)}
+                          aria-label={`Testar Ping de ${ep.targetUrl}`}
+                          title={
+                            canOperate
+                              ? 'Disparar ping sintético webhook.ping assinado com HMAC'
+                              : 'Test Ping restrito aos perfis ADMIN e ANALYST'
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:border-slate-800 disabled:bg-slate-900 disabled:text-slate-500"
+                        >
+                          <Send className="h-3 w-3" />
+                          <span>
+                            {pingingEndpointId === ep.id ? 'Pingando...' : 'Testar Ping'}
+                          </span>
+                        </button>
+
                         <button
                           type="button"
                           disabled={!isAdmin || togglingEndpointId === ep.id}
@@ -763,6 +922,30 @@ export function WebhooksConsolePage() {
                         </button>
                       </div>
                     </div>
+
+                    {pingResult && (
+                      <div
+                        role="status"
+                        className={`mt-2.5 rounded-lg border px-3 py-2 text-[11px] ${
+                          pingResult.delivered
+                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-100'
+                            : 'border-rose-500/40 bg-rose-500/10 text-rose-100'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+                          <span className="font-semibold">
+                            {pingResult.delivered ? 'Ping entregue' : 'Falha no ping'}
+                            {pingResult.httpStatus !== null && pingResult.httpStatus !== undefined
+                              ? ` · HTTP ${pingResult.httpStatus}`
+                              : ' · Sem HTTP'}
+                          </span>
+                          <span>{pingResult.latencyMs} ms</span>
+                        </div>
+                        {pingResult.errorMessage && (
+                          <p className="mt-1 font-mono text-rose-200">{pingResult.errorMessage}</p>
+                        )}
+                      </div>
+                    )}
                   </article>
                 );
               })}
