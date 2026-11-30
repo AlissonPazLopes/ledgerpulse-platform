@@ -7,5 +7,6 @@ public enum LedgerReferenceType {
     MERCHANT_PAYOUT,
     DISPUTE_HOLD,
     DISPUTE_RELEASE,
-    DISPUTE_FEE
+    DISPUTE_FEE,
+    INTERNAL_TRANSFER
 }
