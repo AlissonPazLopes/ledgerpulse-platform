@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "a7f3c9d0-1b2c-4d3e-9f4a-202611250001",
-    "name": "LedgerPulse Platform API v1.2.0",
-    "description": "Coleção oficial v1.2.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1, Disputes v1.2, Webhook Lifecycle/Secret Rotation/Batch DLQ Replay v1.2, Risk Rules/Batch v1.2 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
+    "name": "LedgerPulse Platform API v1.3.0",
+    "description": "Coleção oficial v1.3.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1, Disputes/Webhook Lifecycle/Risk Batch v1.2, Transfers Internos/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary v1.3 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -78,6 +78,16 @@
     },
     {
       "key": "disputeId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "transferId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "merchantAdminId",
       "value": "",
       "type": "string"
     }
@@ -342,6 +352,35 @@
                 "v1",
                 "accounts",
                 "{{recipientAccountId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Export Account Statement CSV (v1.3)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/accounts/{{recipientAccountId}}/statement.csv",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "{{recipientAccountId}}",
+                "statement.csv"
               ]
             }
           }
@@ -1008,6 +1047,37 @@
           }
         },
         {
+          "name": "POST Explain Risk Score (snake_case, v1.3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payment_id\": \"e1d2c3b4-5a6b-4c7d-8e9f-001122334455\",\n  \"merchant_id\": \"{{merchantId}}\",\n  \"payer_id\": \"payer-98765\",\n  \"amount_cents\": 65000,\n  \"payment_method\": \"CARD\",\n  \"ip_country\": \"BR\",\n  \"velocity_1h\": 2,\n  \"hour_of_day\": 3,\n  \"account_age_days\": 45\n}"
+            },
+            "url": {
+              "raw": "{{riskUrl}}/v1/risk/explain",
+              "host": [
+                "{{riskUrl}}"
+              ],
+              "path": [
+                "v1",
+                "risk",
+                "explain"
+              ]
+            }
+          }
+        },
+        {
           "name": "GET Risk Engine Metrics",
           "request": {
             "method": "GET",
@@ -1221,6 +1291,64 @@
                 "endpoints",
                 "{{endpointId}}",
                 "rotate-secret"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Test Ping Webhook Endpoint (ADMIN/ANALYST, v1.3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/endpoints/{{endpointId}}/test-ping",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "endpoints",
+                "{{endpointId}}",
+                "test-ping"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Webhook Summary (v1.3)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/summary",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "summary"
               ]
             }
           }
@@ -1827,6 +1955,330 @@
                 "disputes",
                 "{{disputeId}}",
                 "resolve"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 · Internal Transfers (v1.3)",
+      "item": [
+        {
+          "name": "POST Create Internal Transfer (JWT ADMIN/ANALYST + Idempotency, v1.3)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Create Internal Transfer retorna 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('transferId', json.id);",
+                  "    if (json.ledgerTransactionId) {",
+                  "        pm.collectionVariables.set('ledgerTransactionId', json.ledgerTransactionId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceAccountId\": \"{{merchantId}}\",\n  \"destinationAccountId\": \"{{recipientAccountId}}\",\n  \"amountCents\": 2500,\n  \"currency\": \"BRL\",\n  \"description\": \"Repasse interno operacional via Postman\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/transfers",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "transfers"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET List Internal Transfers (v1.3)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.items && json.items.length > 0 && !pm.collectionVariables.get('transferId')) {",
+                  "        pm.collectionVariables.set('transferId', json.items[0].id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/transfers?page=0&size=20",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "transfers"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Internal Transfer By ID (v1.3)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/transfers/{{transferId}}",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "transfers",
+                "{{transferId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 · Admin Merchants (ADMIN, v1.3)",
+      "item": [
+        {
+          "name": "GET List Admin Merchants (ADMIN, v1.3)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.items && json.items.length > 0 && !pm.collectionVariables.get('merchantAdminId')) {",
+                  "        pm.collectionVariables.set('merchantAdminId', json.items[0].id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/merchants?page=0&size=20",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "merchants"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Create Admin Merchant (ADMIN, one-time reveal, v1.3)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Create Admin Merchant retorna 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.expect(json.apiKey).to.be.a('string');",
+                  "    pm.collectionVariables.set('merchantAdminId', json.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Beta Marketplace Ltd\",\n  \"defaultFeeBps\": 275\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/merchants",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "merchants"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH Update Admin Merchant Status (ADMIN, v1.3)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"SUSPENDED\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/merchants/{{merchantAdminId}}/status",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "merchants",
+                "{{merchantAdminId}}",
+                "status"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Rotate Admin Merchant API Key (ADMIN, one-time reveal, v1.3)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/merchants/{{merchantAdminId}}/rotate-api-key",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "merchants",
+                "{{merchantAdminId}}",
+                "rotate-api-key"
               ]
             }
           }
