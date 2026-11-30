@@ -1,8 +1,8 @@
 # 📌 Estado Compartilhado do Projeto (`ledgerpulse-platform`)
 
-> **Atualizado em:** 29/11/2026  
-> **Fase Atual:** `Release v1.2.0 Pronta — Disputes/Chargebacks (V8), Risk Batch & Rules, Webhook Lifecycle/HMAC Rotation e Alertas Prometheus (Branch feat/v1.2-disputes-webhooks-lifecycle-risk-batch com 12 commits locais)`  
-> **Próximo Marco:** **Revisão & Push `v1.2.0` (Sob Comando Explícito)** (Envio da branch `feat/v1.2-disputes-webhooks-lifecycle-risk-batch`, abertura do PR #8 contra `main` e validação completa no CI)
+> **Atualizado em:** 30/11/2026  
+> **Fase Atual:** `Release v1.3.0 Pronta — Transferências Internas (V9), Extrato CSV, Admin Merchants, Explicabilidade /v1/risk/explain e Webhook Test Ping/Summary (Branch feat/v1.3-transfers-merchants-explain-ping com 12 commits locais)`  
+> **Próximo Marco:** **Revisão & Push `v1.3.0` (Sob Comando Explícito)** (Envio da branch `feat/v1.3-transfers-merchants-explain-ping`, abertura do PR #9 contra `main` e validação no CI)
 
 ---
 
@@ -28,7 +28,8 @@
 | **Semana 5** | `29–35` | Stream Real-Time via SSE, Estornos compensatórios (`REFUND`), Conciliação `@Scheduled` + CSV, Dashboard Real-Time + Rate Limiting Token Bucket Redis + Revisão Segurança/Índices | `01`, `02`, `03`, `04` | ✅ Dias 29–35 Concluídos |
 | **Semana 6** | `36–42` | Métricas Prometheus nos 3 serviços, Dashboards Grafana provisionados, Script Load & Chaos Testing, Documentação C4/Postman, Auditoria Docker Clean Run e Release `v1.0.0` | `00`, `01`, `02`, `03`, `04` | ✅ Dias 36–42 Concluídos (Release `v1.0.0` em `main`) |
 | **Release v1.1.0** | `Pós-v1.0` | Payouts (`V7`, `MERCHANT_PAYOUT`, `payout.settled`), `/payments` + `RefundPaymentModal` + `CreatePayoutModal` e retry HTTP 429 do Maven no CI | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #7 merged) |
-| **Release v1.2.0** | `Pós-v1.1` | Disputes/Chargebacks (`V8`, `DISPUTE_*`), Risk Batch & Rules (`/v1/risk/evaluate/batch`, `/v1/risk/rules`), Webhook Lifecycle/HMAC Rotation/Batch DLQ Replay e Alertas SLO (`alerts.yml`) | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch local `feat/v1.2-disputes-webhooks-lifecycle-risk-batch` (12 commits) |
+| **Release v1.2.0** | `Pós-v1.1` | Disputes/Chargebacks (`V8`, `DISPUTE_*`), Risk Batch & Rules (`/v1/risk/evaluate/batch`, `/v1/risk/rules`), Webhook Lifecycle/HMAC Rotation/Batch DLQ Replay e Alertas SLO (`alerts.yml`) | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #8 merged) |
+| **Release v1.3.0** | `Pós-v1.2` | Transferências Internas (`V9`, `INTERNAL_TRANSFER`), Extrato CSV, Admin Merchants (`/api/v1/admin/merchants`), Explicabilidade `/v1/risk/explain` e Webhook Test Ping/Summary | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch local `feat/v1.3-transfers-merchants-explain-ping` (12 commits) |
 
 ---
 
@@ -41,6 +42,12 @@
 ---
 
 ## 4. 🔄 Último Handoff entre Chats
+
+- **30/11/2026 — Release `v1.3.0` Consolidada na Branch Local `feat/v1.3-transfers-merchants-explain-ping` (12 Commits):**
+  - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.3.0` em `docs/contracts/` (`api-v1-overview.md` §§4.21–4.23/5.4/6.8, OpenAPI `1.3.0` dos 3 serviços, `events-rabbitmq.md` `transfer.completed`, `ledgerpulse.postman_collection.json` com 17 variáveis / 12 pastas / 60 requisições) e `docs/architecture/` (`V9__create_internal_transfers.sql`, métricas `v1.3` e operação).
+  - **Chat 02 (`dev-backend-ia`):** Implementou em `ledger-core-api` Transferências Internas em Partidas Dobradas (`V9`, `INTERNAL_TRANSFER`, `InternalTransferService`, `TransferController`, Outbox/SSE `transfer.completed`, `ledger_transfers_total`), Extrato CSV (`/api/v1/accounts/{id}/statement.csv`) e Admin Merchants + rotação de `X-API-Key` (`/api/v1/admin/merchants`, `ledger_merchant_api_key_rotations_total`); em `risk-engine-ai` o endpoint `POST /v1/risk/explain` (`risk_explain_total`); e em `webhook-dispatcher` `POST .../test-ping` (`webhook_test_pings_total`) + `GET /api/v1/webhooks/summary`. Verificação independente: `mvn -f services/ledger-core-api/pom.xml -B verify` (`61/61` Surefire; `LedgerCoreTestcontainersIT` `1/1 skipped` por Docker parado), `mvn -f services/webhook-dispatcher/pom.xml -B test` (`17/17`) e `risk-engine-ai` (`ruff` sem erros + `pytest` `16/16`).
+  - **Chat 03 (`dev-frontend-ux`):** Implementou `/merchants` (`MerchantsAdminPage` com *one-time reveal* de `X-API-Key`), `CreateTransferModal` + download de Extrato CSV em `AccountsPage`, filtro/SSE `INTERNAL_TRANSFER` / `transfer.completed` e Summary Strip + Test Ping em `WebhooksConsolePage`. Verificação independente: `npm --prefix apps/web-console test` (`13` arquivos / `24` testes), `typecheck` e `build` (`vite v6.4.6`, `2043` módulos).
+  - **Chat 04 (`devops-qa-guardiao`):** Adicionou os painéis `15` e `16` no `infra/grafana/dashboards/ledgerpulse-overview.json`, alvos `verify-*` no `Makefile` e documentação `v1.3.0` no `README.md` (`docker compose config --quiet`, `--self-test` dos scripts Python e validação JSON Grafana `16` painéis / Postman `12` pastas aprovados).
 
 - **29/11/2026 — Release `v1.2.0` Consolidada na Branch Local `feat/v1.2-disputes-webhooks-lifecycle-risk-batch` (12 Commits):**
   - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.2.0` em `docs/contracts/` (`api-v1-overview.md` §4.20/§5.3/§6.7, `openapi-ledger-core-v1.yaml` `1.2.0`, `openapi-risk-engine-v1.yaml` `1.2.0`, `openapi-webhook-dispatcher-v1.yaml` `1.2.0`, `events-rabbitmq.md` `dispute.opened`/`dispute.resolved`, `ledgerpulse.postman_collection.json` com 15 variáveis / 10 pastas / 49 requisições) e em `docs/architecture/` (`V8__create_disputes.sql`, métricas `v1.2` e especificação de `infra/prometheus/alerts.yml`).
