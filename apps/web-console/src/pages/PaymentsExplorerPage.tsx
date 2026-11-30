@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import {
   CheckCircle2,
   Eye,
@@ -7,8 +8,10 @@ import {
   Receipt,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   X,
 } from 'lucide-react';
+import { OpenDisputeModal } from '../components/OpenDisputeModal';
 import { PaginationControls } from '../components/PaginationControls';
 import { ProblemDetailAlert } from '../components/ProblemDetailAlert';
 import { ReasonCodeChips } from '../components/ReasonCodeChips';
@@ -22,6 +25,7 @@ import {
 import { PAYMENT_STATUS_BADGE_MAP } from '../lib/domainBadges';
 import { formatDateTimeParts, isValidUuid, truncateId } from '../lib/formatters';
 import { ApiError } from '../lib/httpClient';
+import type { CreateDisputeResult } from '../services/disputesService';
 import { paymentsService, type CreateRefundResult } from '../services/paymentsService';
 import type {
   PageResponse,
@@ -59,6 +63,7 @@ function isRefundableStatus(status: PaymentStatus): boolean {
 
 export function PaymentsExplorerPage() {
   const { user } = useAuth();
+  const inRouter = useInRouterContext();
   const canRefund = user?.role === 'ADMIN' || user?.role === 'ANALYST';
 
   const [draftFilters, setDraftFilters] = useState<PaymentFiltersState>(INITIAL_FILTERS);
@@ -81,6 +86,10 @@ export function PaymentsExplorerPage() {
   const [refundTargetPayment, setRefundTargetPayment] = useState<Payment | null>(null);
   const [refundModalExistingRefunds, setRefundModalExistingRefunds] = useState<RefundResponse[]>([]);
   const [lastRefundResult, setLastRefundResult] = useState<CreateRefundResult | null>(null);
+
+  // Open Dispute modal shortcut
+  const [disputeTargetPayment, setDisputeTargetPayment] = useState<Payment | null>(null);
+  const [lastDisputeResult, setLastDisputeResult] = useState<CreateDisputeResult | null>(null);
 
   const loadPayments = useCallback(async () => {
     setIsLoading(true);
@@ -173,6 +182,12 @@ export function PaymentsExplorerPage() {
       );
       await loadPaymentRefunds(result.refund.paymentId);
     }
+  };
+
+  const handleDisputeCreated = (result: CreateDisputeResult) => {
+    setDisputeTargetPayment(null);
+    setLastDisputeResult(result);
+    void loadPayments();
   };
 
   const handleApplyFilters = (event: FormEvent<HTMLFormElement>) => {
@@ -284,6 +299,65 @@ export function PaymentsExplorerPage() {
             aria-label="Fechar aviso de estorno"
             onClick={() => setLastRefundResult(null)}
             className="self-end rounded p-1 text-emerald-300 hover:bg-emerald-500/20 sm:self-center"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Dispute Created Banner */}
+      {lastDisputeResult && (
+        <div
+          role="status"
+          className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100 sm:flex-row sm:items-center"
+        >
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>
+                  Disputa{' '}
+                  <strong className="font-mono">
+                    {truncateId(lastDisputeResult.dispute.id)}
+                  </strong>{' '}
+                  aberta com hold{' '}
+                  <strong className="font-mono">
+                    {formatCurrencyFromCents(
+                      lastDisputeResult.dispute.amountCents,
+                      parseSupportedCurrency(lastDisputeResult.dispute.currency),
+                    )}
+                  </strong>
+                  .
+                </span>
+                {lastDisputeResult.idempotentReplay && (
+                  <span className="rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-200">
+                    X-Idempotent-Replay: true
+                  </span>
+                )}
+              </div>
+              <p className="font-mono text-[11px] text-amber-200/85">
+                holdLedgerTx: {truncateId(lastDisputeResult.dispute.holdLedgerTransactionId)} ·
+                motivo: {lastDisputeResult.dispute.reasonCode}
+                {inRouter && (
+                  <>
+                    {' · '}
+                    <Link
+                      to="/disputes"
+                      className="font-sans font-semibold text-amber-300 underline hover:text-amber-200"
+                    >
+                      Ver na Central de Disputas
+                    </Link>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Fechar aviso de disputa"
+            onClick={() => setLastDisputeResult(null)}
+            className="self-end rounded p-1 text-amber-300 hover:bg-amber-500/20 sm:self-center"
           >
             <X className="h-4 w-4" />
           </button>
@@ -494,23 +568,43 @@ export function PaymentsExplorerPage() {
                               </button>
 
                               {refundable && (
-                                <button
-                                  type="button"
-                                  disabled={!canRefund}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    void handleOpenRefundModal(payment);
-                                  }}
-                                  title={
-                                    canRefund
-                                      ? 'Estornar total ou parcialmente'
-                                      : 'Estornos restritos a ADMIN e ANALYST'
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg bg-violet-500 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-violet-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                  <span>Estornar</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={!canRefund}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      void handleOpenRefundModal(payment);
+                                    }}
+                                    title={
+                                      canRefund
+                                        ? 'Estornar total ou parcialmente'
+                                        : 'Estornos restritos a ADMIN e ANALYST'
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg bg-violet-500 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-violet-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                                  >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <span>Estornar</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={!canRefund}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setDisputeTargetPayment(payment);
+                                    }}
+                                    title={
+                                      canRefund
+                                        ? 'Abrir disputa/chargeback com retenção DISPUTE_HOLD'
+                                        : 'Disputas restritas a ADMIN e ANALYST'
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:border-slate-800 disabled:bg-slate-800 disabled:text-slate-500"
+                                  >
+                                    <ShieldAlert className="h-3.5 w-3.5" />
+                                    <span>Abrir Disputa</span>
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
@@ -555,15 +649,26 @@ export function PaymentsExplorerPage() {
 
               <div className="flex items-center gap-2">
                 {isRefundableStatus(selectedPayment.status) && (
-                  <button
-                    type="button"
-                    disabled={!canRefund}
-                    onClick={() => void handleOpenRefundModal(selectedPayment)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-violet-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Estornar</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={!canRefund}
+                      onClick={() => void handleOpenRefundModal(selectedPayment)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-violet-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Estornar</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canRefund}
+                      onClick={() => setDisputeTargetPayment(selectedPayment)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:border-slate-800 disabled:bg-slate-800 disabled:text-slate-500"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      <span>Disputar</span>
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -718,6 +823,14 @@ export function PaymentsExplorerPage() {
         isOpen={Boolean(refundTargetPayment)}
         onClose={() => setRefundTargetPayment(null)}
         onRefundCreated={(res) => void handleRefundCreated(res)}
+      />
+
+      <OpenDisputeModal
+        isOpen={Boolean(disputeTargetPayment)}
+        initialPaymentId={disputeTargetPayment?.id ?? null}
+        initialAmountCents={disputeTargetPayment?.amountCents ?? null}
+        onClose={() => setDisputeTargetPayment(null)}
+        onDisputeCreated={handleDisputeCreated}
       />
     </div>
   );

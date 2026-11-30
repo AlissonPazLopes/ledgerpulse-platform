@@ -1,6 +1,7 @@
 package dev.ledgerpulse.webhook.observability;
 
 import dev.ledgerpulse.webhook.domain.WebhookDeliveryStatus;
+import dev.ledgerpulse.webhook.domain.WebhookEndpointStatus;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -54,6 +55,22 @@ public class WebhookDispatcherMetrics {
         String statusTag = status != null ? status.name() : "UNKNOWN";
         Counter.builder("webhook_dlq_replays_total")
                 .description("Total manual DLQ webhook replays by outcome status")
+                .tag("status", statusTag)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    public void recordSecretRotation() {
+        Counter.builder("webhook_secret_rotations_total")
+                .description("Total administrative HMAC secret rotations")
+                .register(meterRegistry)
+                .increment();
+    }
+
+    public void recordEndpointStatusChange(WebhookEndpointStatus status) {
+        String statusTag = status != null ? status.name() : "UNKNOWN";
+        Counter.builder("webhook_endpoint_status_changes_total")
+                .description("Total webhook endpoint lifecycle status changes")
                 .tag("status", statusTag)
                 .register(meterRegistry)
                 .increment();

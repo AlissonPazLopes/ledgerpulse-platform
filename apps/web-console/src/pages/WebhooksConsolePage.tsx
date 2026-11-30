@@ -1,15 +1,20 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   Filter,
   KeyRound,
   Lock,
+  Pause,
+  Play,
   PlusCircle,
   RefreshCw,
   RotateCcw,
   RotateCw,
+  ShieldAlert,
   Webhook,
   X,
 } from 'lucide-react';
@@ -26,14 +31,17 @@ import { formatDateTimeParts, isValidUuid, truncateId } from '../lib/formatters'
 import { ApiError } from '../lib/httpClient';
 import { webhooksService } from '../services/webhooksService';
 import type {
+  BatchDlqReplayResponse,
   DlqReplayResponse,
   PageResponse,
   ProblemDetail,
+  RotateWebhookSecretResponse,
   SinkMode,
   SinkModeResponse,
   WebhookDelivery,
   WebhookDeliveryStatus,
   WebhookEndpoint,
+  WebhookEndpointStatus,
 } from '../types/api';
 
 type DeliveryStatusFilter = WebhookDeliveryStatus | '';
@@ -105,6 +113,17 @@ export function WebhooksConsolePage() {
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [replayProblem, setReplayProblem] = useState<ProblemDetail | null>(null);
   const [replayBanner, setReplayBanner] = useState<DlqReplayResponse | null>(null);
+
+  // Endpoint lifecycle & Batch DLQ replay (v1.2)
+  const [togglingEndpointId, setTogglingEndpointId] = useState<string | null>(null);
+  const [rotatingEndpointId, setRotatingEndpointId] = useState<string | null>(null);
+  const [endpointActionProblem, setEndpointActionProblem] = useState<ProblemDetail | null>(null);
+  const [statusBannerEndpoint, setStatusBannerEndpoint] = useState<WebhookEndpoint | null>(null);
+  const [rotatedSecretBanner, setRotatedSecretBanner] =
+    useState<RotateWebhookSecretResponse | null>(null);
+  const [secretCopied, setSecretCopied] = useState(false);
+  const [batchReplaying, setBatchReplaying] = useState(false);
+  const [batchReplayBanner, setBatchReplayBanner] = useState<BatchDlqReplayResponse | null>(null);
 
   const loadEndpoints = useCallback(async () => {
     setEndpointsLoading(true);
@@ -273,6 +292,109 @@ export function WebhooksConsolePage() {
     void loadEndpoints();
   };
 
+  const handleToggleEndpointStatus = async (endpoint: WebhookEndpoint) => {
+    if (!isAdmin) return;
+
+    const nextStatus: WebhookEndpointStatus =
+      endpoint.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+
+    setTogglingEndpointId(endpoint.id);
+    setEndpointActionProblem(null);
+    setStatusBannerEndpoint(null);
+
+    try {
+      const updated = await webhooksService.updateEndpointStatus(endpoint.id, nextStatus);
+      setEndpoints((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setStatusBannerEndpoint(updated);
+    } catch (error) {
+      setEndpointActionProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao alterar o status do endpoint webhook.',
+              `/api/v1/webhooks/endpoints/${endpoint.id}/status`,
+            ),
+      );
+    } finally {
+      setTogglingEndpointId(null);
+    }
+  };
+
+  const handleRotateEndpointSecret = async (endpointId: string) => {
+    if (!isAdmin) return;
+
+    setRotatingEndpointId(endpointId);
+    setEndpointActionProblem(null);
+    setRotatedSecretBanner(null);
+    setSecretCopied(false);
+
+    try {
+      const rotated = await webhooksService.rotateEndpointSecret(endpointId);
+      setEndpoints((prev) =>
+        prev.map((item) =>
+          item.id === rotated.endpointId
+            ? { ...item, secretPreview: rotated.secretPreview, updatedAt: rotated.rotatedAt }
+            : item,
+        ),
+      );
+      setRotatedSecretBanner(rotated);
+    } catch (error) {
+      setEndpointActionProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao rotacionar o secret HMAC do endpoint.',
+              `/api/v1/webhooks/endpoints/${endpointId}/rotate-secret`,
+            ),
+      );
+    } finally {
+      setRotatingEndpointId(null);
+    }
+  };
+
+  const handleCopyRotatedSecret = async () => {
+    if (!rotatedSecretBanner) return;
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(rotatedSecretBanner.signingSecret);
+      }
+      setSecretCopied(true);
+    } catch {
+      setSecretCopied(true);
+    }
+  };
+
+  const handleBatchReplayDlq = async () => {
+    if (!canOperate) return;
+
+    setBatchReplaying(true);
+    setReplayProblem(null);
+    setReplayBanner(null);
+    setBatchReplayBanner(null);
+
+    try {
+      const result = await webhooksService.replayDlqBatch({
+        merchantId: appliedFilters.merchantId || undefined,
+        eventType: appliedFilters.eventType || undefined,
+        limit: 25,
+      });
+      setBatchReplayBanner(result);
+      await loadDeliveries();
+    } catch (error) {
+      setReplayProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao executar replay em lote da DLQ.',
+              '/api/v1/webhooks/dlq/replay-batch',
+            ),
+      );
+    } finally {
+      setBatchReplaying(false);
+    }
+  };
+
   const deliveries = deliveriesData?.items ?? [];
 
   return (
@@ -333,8 +455,8 @@ export function WebhooksConsolePage() {
           <p>
             <strong>Permissão {user?.role ?? 'VIEWER'}:</strong>{' '}
             {canOperate
-              ? 'você pode alterar o modo do Webhook Sink e executar Replay DLQ, porém o cadastro de novos endpoints é exclusivo do perfil ADMIN.'
-              : 'acesso somente leitura — alterações no Webhook Sink, cadastro de endpoints e Replay DLQ exigem ADMIN/ANALYST.'}
+              ? 'você pode alterar o modo do Webhook Sink e executar Replay DLQ (unitário ou em lote), porém criar, pausar/reativar endpoints e rotacionar secrets HMAC são exclusivos do perfil ADMIN.'
+              : 'acesso somente leitura — alterações no Webhook Sink, gestão de endpoints e Replay DLQ exigem ADMIN/ANALYST.'}
           </p>
         </div>
       )}
@@ -406,6 +528,111 @@ export function WebhooksConsolePage() {
 
       {replayProblem && <ProblemDetailAlert problem={replayProblem} />}
 
+      {endpointActionProblem && <ProblemDetailAlert problem={endpointActionProblem} />}
+
+      {statusBannerEndpoint && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-100"
+        >
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-400" />
+            <span>
+              Endpoint <code className="font-mono">{statusBannerEndpoint.targetUrl}</code>{' '}
+              atualizado para status{' '}
+              <strong className="font-mono">{statusBannerEndpoint.status}</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de status do endpoint"
+            onClick={() => setStatusBannerEndpoint(null)}
+            className="rounded p-1 text-sky-300 hover:bg-sky-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {rotatedSecretBanner && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-500/50 bg-amber-500/10 p-4 text-xs text-amber-100 shadow-lg shadow-amber-950/20"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <div>
+                <p className="font-semibold text-amber-200">
+                  Novo Secret HMAC gerado (one-time reveal)
+                </p>
+                <p className="mt-0.5 text-[11px] text-amber-100/85">
+                  Copie agora o segredo abaixo. Por segurança, ele não será exibido novamente após
+                  fechar este alerta (preview salvo:{' '}
+                  <code className="font-mono text-amber-200">
+                    {rotatedSecretBanner.secretPreview}
+                  </code>
+                  ).
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Fechar alerta de secret"
+              onClick={() => setRotatedSecretBanner(null)}
+              className="rounded p-1 text-amber-300 hover:bg-amber-500/20"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-500/35 bg-slate-950/90 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <code className="break-all font-mono text-xs font-semibold text-emerald-300">
+              {rotatedSecretBanner.signingSecret}
+            </code>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyRotatedSecret()}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-amber-400"
+            >
+              {secretCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{secretCopied ? 'Copiado!' : 'Copiar Secret'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {batchReplayBanner && (
+        <div
+          role="status"
+          className="flex flex-col justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100 sm:flex-row sm:items-center"
+        >
+          <div className="flex items-start gap-2.5">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+            <div>
+              <p className="font-semibold text-emerald-200">
+                Replay DLQ em lote concluído (limite solicitado:{' '}
+                <span className="font-mono">{batchReplayBanner.requestedLimit}</span>)
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-emerald-100/90">
+                replayedCount: {batchReplayBanner.replayedCount} · deliveredCount:{' '}
+                {batchReplayBanner.deliveredCount} · failedCount: {batchReplayBanner.failedCount}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de replay em lote"
+            onClick={() => setBatchReplayBanner(null)}
+            className="self-end rounded p-1 text-emerald-300 hover:bg-emerald-500/20 sm:self-center"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Top Grid: Endpoints Summary + Sink Mode Panel */}
       <div className="grid gap-6 lg:grid-cols-12">
         <section className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-5 lg:col-span-7">
@@ -468,14 +695,73 @@ export function WebhooksConsolePage() {
                     {ep.description && (
                       <p className="mt-1 text-slate-400">{ep.description}</p>
                     )}
-                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
-                      <span className="font-mono" title={ep.merchantId}>
-                        merchant: {truncateId(ep.merchantId)}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono text-emerald-300">
-                        <KeyRound className="h-3 w-3" />
-                        <span>{ep.secretPreview}</span>
-                      </span>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span className="font-mono" title={ep.merchantId}>
+                          merchant: {truncateId(ep.merchantId)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-emerald-300">
+                          <KeyRound className="h-3 w-3" />
+                          <span>{ep.secretPreview}</span>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!isAdmin || togglingEndpointId === ep.id}
+                          onClick={() => void handleToggleEndpointStatus(ep)}
+                          aria-label={
+                            ep.status === 'ACTIVE'
+                              ? `Pausar endpoint ${ep.targetUrl}`
+                              : `Reativar endpoint ${ep.targetUrl}`
+                          }
+                          title={
+                            isAdmin
+                              ? ep.status === 'ACTIVE'
+                                ? 'Pausar entregas para este endpoint'
+                                : 'Reativar entregas para este endpoint'
+                              : 'Alteração de status restrita ao perfil ADMIN'
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:border-amber-500/40 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {ep.status === 'ACTIVE' ? (
+                            <>
+                              <Pause className="h-3 w-3" />
+                              <span>
+                                {togglingEndpointId === ep.id ? 'Pausando...' : 'Pausar'}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="h-3 w-3" />
+                              <span>
+                                {togglingEndpointId === ep.id ? 'Reativando...' : 'Reativar'}
+                              </span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={!isAdmin || rotatingEndpointId === ep.id}
+                          onClick={() => void handleRotateEndpointSecret(ep.id)}
+                          aria-label={`Rotacionar secret de ${ep.targetUrl}`}
+                          title={
+                            isAdmin
+                              ? 'Gerar novo segredo HMAC (one-time reveal)'
+                              : 'Rotação de secret restrita ao perfil ADMIN'
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-200 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:border-slate-800 disabled:bg-slate-900 disabled:text-slate-500"
+                        >
+                          <KeyRound className="h-3 w-3" />
+                          <span>
+                            {rotatingEndpointId === ep.id
+                              ? 'Rotacionando...'
+                              : 'Rotacionar Secret'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );
@@ -523,15 +809,32 @@ export function WebhooksConsolePage() {
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadDeliveries()}
-            disabled={deliveriesLoading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${deliveriesLoading ? 'animate-spin' : ''}`} />
-            <span>Atualizar Entregas</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!canOperate || batchReplaying || deliveriesLoading}
+              onClick={() => void handleBatchReplayDlq()}
+              title={
+                canOperate
+                  ? 'Reenviar em lote até 25 entregas em DLQ conforme filtros aplicados'
+                  : 'Replay DLQ em lote restrito a ADMIN e ANALYST'
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+            >
+              <RotateCw className={`h-3.5 w-3.5 ${batchReplaying ? 'animate-spin' : ''}`} />
+              <span>{batchReplaying ? 'Reenviando Lote...' : 'Replay DLQ em Lote'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadDeliveries()}
+              disabled={deliveriesLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${deliveriesLoading ? 'animate-spin' : ''}`} />
+              <span>Atualizar Entregas</span>
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleApplyDeliveryFilters} className="grid gap-3 sm:grid-cols-4">

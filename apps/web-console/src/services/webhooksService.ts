@@ -1,10 +1,14 @@
 import { httpClient } from '../lib/httpClient';
 import type {
+  BatchDlqReplayRequest,
+  BatchDlqReplayResponse,
   CreateWebhookEndpointRequest,
   DlqReplayResponse,
   PageResponse,
+  RotateWebhookSecretResponse,
   SinkMode,
   SinkModeResponse,
+  UpdateWebhookEndpointStatusRequest,
   WebhookDelivery,
   WebhookDeliveryStatus,
   WebhookEndpoint,
@@ -73,6 +77,48 @@ export const webhooksService = {
     return httpClient.post<DlqReplayResponse>(
       `/api/v1/webhooks/dlq/${encodeURIComponent(deliveryId)}/replay`,
       undefined,
+      {
+        service: 'webhook',
+      },
+    );
+  },
+
+  updateEndpointStatus(
+    endpointId: string,
+    status: WebhookEndpointStatus,
+  ): Promise<WebhookEndpoint> {
+    const payload: UpdateWebhookEndpointStatusRequest = { status };
+    return httpClient.patch<WebhookEndpoint>(
+      `/api/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/status`,
+      payload,
+      {
+        service: 'webhook',
+      },
+    );
+  },
+
+  rotateEndpointSecret(endpointId: string): Promise<RotateWebhookSecretResponse> {
+    return httpClient.post<RotateWebhookSecretResponse>(
+      `/api/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/rotate-secret`,
+      undefined,
+      {
+        service: 'webhook',
+      },
+    );
+  },
+
+  replayDlqBatch(payload: BatchDlqReplayRequest = {}): Promise<BatchDlqReplayResponse> {
+    const cleanMerchantId = cleanOptionalParam(payload.merchantId ?? undefined);
+    const cleanEventType = cleanOptionalParam(payload.eventType ?? undefined);
+    const cleanPayload: BatchDlqReplayRequest = {
+      ...(cleanMerchantId ? { merchantId: cleanMerchantId } : {}),
+      ...(cleanEventType ? { eventType: cleanEventType } : {}),
+      ...(payload.limit !== undefined && payload.limit !== null ? { limit: payload.limit } : {}),
+    };
+
+    return httpClient.post<BatchDlqReplayResponse>(
+      '/api/v1/webhooks/dlq/replay-batch',
+      cleanPayload,
       {
         service: 'webhook',
       },

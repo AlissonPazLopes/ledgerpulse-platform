@@ -1,7 +1,11 @@
 package dev.ledgerpulse.webhook.service;
 
+import dev.ledgerpulse.webhook.api.BatchDlqReplayRequest;
+import dev.ledgerpulse.webhook.api.BatchDlqReplayResponse;
 import dev.ledgerpulse.webhook.api.CreateWebhookEndpointRequest;
 import dev.ledgerpulse.webhook.api.DlqReplayResponse;
+import dev.ledgerpulse.webhook.api.RotateWebhookSecretResponse;
+import dev.ledgerpulse.webhook.api.UpdateWebhookEndpointStatusRequest;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryAttemptResponse;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryResponse;
 import dev.ledgerpulse.webhook.api.WebhookEndpointResponse;
@@ -16,8 +20,11 @@ import dev.ledgerpulse.webhook.repository.WebhookDeliveryRepository;
 import dev.ledgerpulse.webhook.repository.WebhookEndpointRepository;
 import dev.ledgerpulse.webhook.web.DomainValidationException;
 import dev.ledgerpulse.webhook.web.PageResponse;
+import dev.ledgerpulse.webhook.web.ResourceNotFoundException;
 import dev.ledgerpulse.webhook.web.ValidationFieldError;
 import jakarta.persistence.criteria.Predicate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,7 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.net.URI;
+import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +47,10 @@ import java.util.stream.Collectors;
 
 @Service
 public class WebhookManagementService {
+
+    private static final Logger log = LoggerFactory.getLogger(WebhookManagementService.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final HexFormat HEX_FORMAT = HexFormat.of();
 
     private final WebhookEndpointRepository endpointRepository;
     private final WebhookDeliveryRepository deliveryRepository;
@@ -73,6 +87,43 @@ public class WebhookManagementService {
         );
         WebhookEndpoint saved = endpointRepository.saveAndFlush(endpoint);
         return toEndpointResponse(saved);
+    }
+
+    @Transactional
+    public WebhookEndpointResponse updateEndpointStatus(
+            UUID endpointId,
+            UpdateWebhookEndpointStatusRequest request
+    ) {
+        WebhookEndpoint endpoint = endpointRepository.findById(endpointId)
+                .orElseThrow(() -> new ResourceNotFoundException("Endpoint webhook não encontrado: " + endpointId));
+
+        endpoint.updateStatus(request.status());
+        WebhookEndpoint saved = endpointRepository.saveAndFlush(endpoint);
+        metrics.recordEndpointStatusChange(saved.getStatus());
+        return toEndpointResponse(saved);
+    }
+
+    @Transactional
+    public RotateWebhookSecretResponse rotateEndpointSecret(UUID endpointId) {
+        WebhookEndpoint endpoint = endpointRepository.findById(endpointId)
+                .orElseThrow(() -> new ResourceNotFoundException("Endpoint webhook não encontrado: " + endpointId));
+
+        byte[] randomBytes = new byte[32];
+        SECURE_RANDOM.nextBytes(randomBytes);
+        String newSigningSecret = "whsec_" + HEX_FORMAT.formatHex(randomBytes);
+
+        endpoint.rotateSigningSecret(newSigningSecret);
+        WebhookEndpoint saved = endpointRepository.saveAndFlush(endpoint);
+        metrics.recordSecretRotation();
+
+        Instant rotatedAt = saved.getUpdatedAt() != null ? saved.getUpdatedAt() : Instant.now();
+        return new RotateWebhookSecretResponse(
+                saved.getId(),
+                saved.getMerchantId(),
+                newSigningSecret,
+                saved.getMaskedSecretPreview(),
+                rotatedAt
+        );
     }
 
     @Transactional(readOnly = true)
@@ -164,6 +215,72 @@ public class WebhookManagementService {
                 result.httpStatus(),
                 result.latencyMs(),
                 result.errorMessage()
+        );
+    }
+
+    public BatchDlqReplayResponse replayDlqBatch(BatchDlqReplayRequest request) {
+        BatchDlqReplayRequest effective = request != null
+                ? request
+                : new BatchDlqReplayRequest(null, null, BatchDlqReplayRequest.DEFAULT_LIMIT);
+        int requestedLimit = effective.resolveLimit();
+        UUID merchantId = effective.merchantId();
+        String normalizedEventType = StringUtils.hasText(effective.eventType())
+                ? effective.eventType().trim()
+                : null;
+
+        Pageable pageable = PageRequest.of(
+                0,
+                requestedLimit,
+                Sort.by(Sort.Direction.ASC, "createdAt").and(Sort.by("id"))
+        );
+        Specification<WebhookDelivery> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("status"), WebhookDeliveryStatus.DLQ));
+            if (merchantId != null) {
+                predicates.add(cb.equal(root.get("merchantId"), merchantId));
+            }
+            if (normalizedEventType != null) {
+                predicates.add(cb.equal(root.get("eventType"), normalizedEventType));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+
+        List<WebhookDelivery> candidates = deliveryRepository.findAll(spec, pageable).getContent();
+        List<DlqReplayResponse> results = new ArrayList<>(candidates.size());
+        int deliveredCount = 0;
+        int failedCount = 0;
+
+        for (WebhookDelivery candidate : candidates) {
+            try {
+                DlqReplayResponse replayed = replayDlqDelivery(candidate.getId());
+                results.add(replayed);
+                if (replayed.status() == WebhookDeliveryStatus.DELIVERED) {
+                    deliveredCount++;
+                } else {
+                    failedCount++;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Falha no replay em lote da entrega DLQ {}: {}", candidate.getId(), ex.getMessage());
+                failedCount++;
+                metrics.recordDlqReplay(candidate.getStatus());
+                results.add(new DlqReplayResponse(
+                        candidate.getId(),
+                        candidate.getEventId(),
+                        candidate.getStatus(),
+                        Instant.now(),
+                        null,
+                        0L,
+                        ex.getMessage()
+                ));
+            }
+        }
+
+        return new BatchDlqReplayResponse(
+                requestedLimit,
+                results.size(),
+                deliveredCount,
+                failedCount,
+                results
         );
     }
 

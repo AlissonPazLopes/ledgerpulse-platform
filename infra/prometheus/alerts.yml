@@ -1,0 +1,56 @@
+groups:
+  - name: ledgerpulse.operational.alerts
+    rules:
+      - alert: LedgerPulseTargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alvo {{ $labels.job }} indisponível"
+          description: "O scrape Prometheus para {{ $labels.job }} ({{ $labels.instance }}) está falhando há mais de 1 minuto."
+
+      - alert: RiskEngineCircuitBreakerOpen
+        expr: max(circuit_breaker_state{name="riskEngine"}) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Circuit Breaker riskEngine OPEN"
+          description: "O ledger-core-api abriu o circuito para o risk-engine-ai e está roteando pagamentos elegíveis para MANUAL_REVIEW."
+
+      - alert: RiskModelUnloaded
+        expr: min(risk_model_loaded) < 1
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Modelo ML não carregado no risk-engine-ai"
+          description: "A métrica risk_model_loaded está igual a 0; verificar artefato risk_model_v1.joblib e logs de startup."
+
+      - alert: HighRiskEvaluationLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(risk_evaluation_latency_seconds_bucket{job="ledger-core-api"}[5m]))) > 0.5
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latência p95 de avaliação antifraude acima de 500ms"
+          description: "O p95 de risk_evaluation_latency_seconds no ledger-core-api excedeu 0.5s nos últimos 5 minutos."
+
+      - alert: WebhookDlqSpike
+        expr: sum(increase(webhook_dlq_total[15m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Aumento de entregas estacionadas na DLQ de Webhooks"
+          description: "Mais de 5 entregas entraram em ledger.webhooks.dlq nos últimos 15 minutos; inspecionar console DLQ / POST /api/v1/webhooks/dlq/replay-batch."
+
+      - alert: HighDisputeOpenVolume
+        expr: sum(increase(ledger_disputes_total{action="opened"}[1h])) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Volume elevado de disputas/chargebacks abertas"
+          description: "Mais de 10 disputas foram abertas na última hora; revisar padrões antifraude e fila de chargebacks."

@@ -1,8 +1,8 @@
 # 📌 Estado Compartilhado do Projeto (`ledgerpulse-platform`)
 
-> **Atualizado em:** 28/11/2026  
-> **Fase Atual:** `Release v1.1.0 Pronta — Payouts em Partidas Dobradas, Payments & Refunds Explorer e Resiliência CI (Branch feat/v1.1-payouts-payments-explorer-ci com 10 commits para PR #7)`  
-> **Próximo Marco:** **PR #7 & CI Verde (`v1.1.0`)** (Push de `feat/v1.1-payouts-payments-explorer-ci`, abertura do PR #7 contra `main`, validação dos 5 jobs do GitHub Actions com retry no Maven Central e *Rebase and merge*)
+> **Atualizado em:** 29/11/2026  
+> **Fase Atual:** `Release v1.2.0 Pronta — Disputes/Chargebacks (V8), Risk Batch & Rules, Webhook Lifecycle/HMAC Rotation e Alertas Prometheus (Branch feat/v1.2-disputes-webhooks-lifecycle-risk-batch com 12 commits locais)`  
+> **Próximo Marco:** **Revisão & Push `v1.2.0` (Sob Comando Explícito)** (Envio da branch `feat/v1.2-disputes-webhooks-lifecycle-risk-batch`, abertura do PR #8 contra `main` e validação completa no CI)
 
 ---
 
@@ -27,7 +27,8 @@
 | **Semana 4** | `22–28` | Microsserviço `webhook-dispatcher` (Spring AMQP + Virtual Threads + HMAC-SHA256), Topologia Retry TTL + DLQ + Replay, Webhook Sink, Console DLQ + Simulador Checkout + Teste E2E | `01`, `02`, `03`, `04` | ✅ Dias 22–28 Concluídos |
 | **Semana 5** | `29–35` | Stream Real-Time via SSE, Estornos compensatórios (`REFUND`), Conciliação `@Scheduled` + CSV, Dashboard Real-Time + Rate Limiting Token Bucket Redis + Revisão Segurança/Índices | `01`, `02`, `03`, `04` | ✅ Dias 29–35 Concluídos |
 | **Semana 6** | `36–42` | Métricas Prometheus nos 3 serviços, Dashboards Grafana provisionados, Script Load & Chaos Testing, Documentação C4/Postman, Auditoria Docker Clean Run e Release `v1.0.0` | `00`, `01`, `02`, `03`, `04` | ✅ Dias 36–42 Concluídos (Release `v1.0.0` em `main`) |
-| **Release v1.1.0** | `Pós-v1.0` | Payouts (`V7`, `MERCHANT_PAYOUT`, `payout.settled`), `/payments` + `RefundPaymentModal` + `CreatePayoutModal` e retry HTTP 429 do Maven no CI | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch `feat/v1.1-payouts-payments-explorer-ci` (10 commits · PR #7) |
+| **Release v1.1.0** | `Pós-v1.0` | Payouts (`V7`, `MERCHANT_PAYOUT`, `payout.settled`), `/payments` + `RefundPaymentModal` + `CreatePayoutModal` e retry HTTP 429 do Maven no CI | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #7 merged) |
+| **Release v1.2.0** | `Pós-v1.1` | Disputes/Chargebacks (`V8`, `DISPUTE_*`), Risk Batch & Rules (`/v1/risk/evaluate/batch`, `/v1/risk/rules`), Webhook Lifecycle/HMAC Rotation/Batch DLQ Replay e Alertas SLO (`alerts.yml`) | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch local `feat/v1.2-disputes-webhooks-lifecycle-risk-batch` (12 commits) |
 
 ---
 
@@ -40,6 +41,12 @@
 ---
 
 ## 4. 🔄 Último Handoff entre Chats
+
+- **29/11/2026 — Release `v1.2.0` Consolidada na Branch Local `feat/v1.2-disputes-webhooks-lifecycle-risk-batch` (12 Commits):**
+  - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.2.0` em `docs/contracts/` (`api-v1-overview.md` §4.20/§5.3/§6.7, `openapi-ledger-core-v1.yaml` `1.2.0`, `openapi-risk-engine-v1.yaml` `1.2.0`, `openapi-webhook-dispatcher-v1.yaml` `1.2.0`, `events-rabbitmq.md` `dispute.opened`/`dispute.resolved`, `ledgerpulse.postman_collection.json` com 15 variáveis / 10 pastas / 49 requisições) e em `docs/architecture/` (`V8__create_disputes.sql`, métricas `v1.2` e especificação de `infra/prometheus/alerts.yml`).
+  - **Chat 02 (`dev-backend-ia`):** Implementou Disputes/Chargebacks em `ledger-core-api` (`V8__create_disputes.sql`, `DISPUTE_HOLD`/`DISPUTE_RELEASE`/`DISPUTE_FEE`, `DisputeService`, `DisputeController`, `DisputeIntegrationTest`, `ledger_disputes_total`, Outbox + SSE), Batch Risk Scoring & Rules em `risk-engine-ai` (`GET /v1/risk/rules`, `POST /v1/risk/evaluate/batch`, `risk_batch_evaluation_total`, `test_batch_and_rules.py`) e Lifecycle/Secret Rotation/Batch DLQ Replay em `webhook-dispatcher` (`PATCH .../status`, `POST .../rotate-secret`, `POST .../dlq/replay-batch`, `WebhookLifecycleIntegrationTest`). Verificação independente: `mvn -f services/ledger-core-api/pom.xml -B verify` (`59/59` Surefire; `LedgerCoreTestcontainersIT` `1/1 skipped` por falta de Docker ativo), `mvn -f services/webhook-dispatcher/pom.xml -B test` (`16/16`) e `risk-engine-ai` (`ruff` sem erros + `pytest` `14/14`).
+  - **Chat 03 (`dev-frontend-ux`):** Implementou `/disputes` (`DisputesCenterPage`, `OpenDisputeModal`, `ResolveDisputeModal` e atalho em `PaymentsExplorerPage`), badges/filtros SSE `dispute.opened`/`dispute.resolved` + `DISPUTE_*`, e controles de Pausar/Reativar, Rotacionar Secret (*one-time reveal*) e Replay DLQ em Lote em `WebhooksConsolePage`. Verificação independente: `npm --prefix apps/web-console test` (`10` arquivos / `19` testes), `typecheck` e `build` (`vite v6.4.6`, `2039` módulos).
+  - **Chat 04 (`devops-qa-guardiao`):** Criou `infra/prometheus/alerts.yml` (6 alertas SLO), conectou em `infra/prometheus/prometheus.yml` e `docker-compose.yml`, adicionou painéis `13` e `14` no `infra/grafana/dashboards/ledgerpulse-overview.json`, validou YAML no `.github/workflows/ci.yml` e atualizou o `README.md` para a `v1.2.0`. Verificações de `docker compose config --quiet`, `--self-test` dos scripts Python e parsing JSON (Grafana `14` painéis / Postman `10` pastas) passaram.
 
 - **28/11/2026 — Release `v1.1.0` Consolidada na Branch `feat/v1.1-payouts-payments-explorer-ci` (10 Commits · PR #7):**
   - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.1` em `docs/contracts/` (`api-v1-overview.md` §4.19, `openapi-ledger-core-v1.yaml` `1.1.0`, `events-rabbitmq.md` `payout.settled`, `ledgerpulse.postman_collection.json` com 13 variáveis / 9 pastas / 40 requisições) e em `docs/architecture/` (`V7__create_payouts.sql` e métrica `ledger_payouts_total`).

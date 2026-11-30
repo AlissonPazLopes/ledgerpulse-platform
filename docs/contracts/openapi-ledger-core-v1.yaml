@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Core API
-  version: "1.1.0"
+  version: "1.2.0"
   description: >
     Contrato REST v1 oficial do microsserviço `ledger-core-api` (Java 21 + Spring Boot 3.3+).
-    Congelado para Semanas 1–6 (v1.0) e Payouts (v1.1) no fluxo Contract-First.
+    Congelado para Semanas 1–6 (`v1.0`), Payouts (`v1.1`) e Disputes/Chargebacks (`v1.2`) no fluxo Contract-First.
     Invariante monetário: todos os valores financeiros são representados em centavos inteiros (`int64`).
 servers:
   - url: http://localhost:8080
@@ -36,6 +36,8 @@ tags:
     description: Stream Server-Sent Events em tempo real para o Dashboard Executivo
   - name: Payouts
     description: Saques e liquidação bancária de contas merchant e recipient (v1.1)
+  - name: Disputes
+    description: Abertura, consulta e resolução de disputas/chargebacks com retenção ESCROW e tarifa opcional (v1.2)
 paths:
   /api/v1/health:
     get:
@@ -851,6 +853,173 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/disputes:
+    post:
+      tags:
+        - Disputes
+      summary: Abre disputa/chargeback idempotente com retenção DISPUTE_HOLD e Outbox (v1.2)
+      operationId: createDispute
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDisputeRequest"
+      responses:
+        "201":
+          description: Disputa aberta com retenção contábil DISPUTE_HOLD (ou replay idêntico cacheado)
+          headers:
+            X-Idempotent-Replay:
+              description: Presente com valor `true` quando retornado via cache de idempotência
+              schema:
+                type: string
+            X-RateLimit-Limit:
+              description: Capacidade do Token Bucket para X-API-Key
+              schema:
+                type: integer
+                format: int32
+            X-RateLimit-Remaining:
+              description: Tokens restantes para X-API-Key
+              schema:
+                type: integer
+                format: int32
+            X-RateLimit-Reset:
+              description: Epoch em segundos para recarga completa do Token Bucket
+              schema:
+                type: integer
+                format: int64
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisputeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    get:
+      tags:
+        - Disputes
+      summary: Lista disputas paginadas com filtros (tenant-scoped quando X-API-Key) (v1.2)
+      operationId: listDisputes
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/DisputeStatus"
+        - name: paymentId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: reasonCode
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/DisputeReasonCode"
+      responses:
+        "200":
+          description: Lista paginada de disputas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisputePageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/disputes/{disputeId}:
+    get:
+      tags:
+        - Disputes
+      summary: Consulta detalhes de uma disputa por ID (v1.2)
+      operationId: getDisputeById
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: disputeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detalhes da disputa
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisputeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/disputes/{disputeId}/resolve:
+    post:
+      tags:
+        - Disputes
+      summary: Resolve disputa OPEN como WON (DISPUTE_RELEASE) ou LOST (+ DISPUTE_FEE opcional) (v1.2)
+      operationId: resolveDispute
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: disputeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveDisputeRequest"
+      responses:
+        "200":
+          description: Disputa resolvida e contabilizada no Ledger
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DisputeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 components:
   securitySchemes:
     bearerAuth:
@@ -1202,6 +1371,9 @@ components:
         - PAYMENT_REFUND
         - MANUAL_ADJUSTMENT
         - MERCHANT_PAYOUT
+        - DISPUTE_HOLD
+        - DISPUTE_RELEASE
+        - DISPUTE_FEE
     EntryDirection:
       type: string
       enum:
@@ -1722,6 +1894,8 @@ components:
             - payment.declined
             - payment.refunded
             - payout.settled
+            - dispute.opened
+            - dispute.resolved
             - risk.feedback.recorded
             - reconciliation.completed
         schemaVersion:
@@ -2164,6 +2338,171 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PayoutResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    DisputeReasonCode:
+      type: string
+      enum:
+        - FRAUDULENT
+        - DUPLICATE
+        - PRODUCT_NOT_RECEIVED
+        - UNRECOGNIZED
+        - CREDIT_NOT_PROCESSED
+    DisputeStatus:
+      type: string
+      enum:
+        - OPEN
+        - WON
+        - LOST
+    DisputeOutcome:
+      type: string
+      enum:
+        - WON
+        - LOST
+    CreateDisputeRequest:
+      type: object
+      required:
+        - paymentId
+        - amountCents
+        - reasonCode
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 5000
+        reasonCode:
+          $ref: "#/components/schemas/DisputeReasonCode"
+        reasonDescription:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          example: Portador contestou compra via app do banco
+    ResolveDisputeRequest:
+      type: object
+      required:
+        - outcome
+        - resolutionNotes
+      properties:
+        outcome:
+          $ref: "#/components/schemas/DisputeOutcome"
+        resolutionNotes:
+          type: string
+          minLength: 3
+          maxLength: 500
+          example: Evidencia de entrega nao apresentada no prazo do emissor
+        applyDisputeFee:
+          type: boolean
+          default: false
+          description: Aplicavel apenas quando outcome=LOST; quando true debita tarifa fixa de 1500 centavos (DISPUTE_FEE)
+    DisputeResponse:
+      type: object
+      required:
+        - id
+        - merchantId
+        - paymentId
+        - accountId
+        - holdLedgerTransactionId
+        - amountCents
+        - disputeFeeCents
+        - currency
+        - reasonCode
+        - status
+        - idempotencyKey
+        - correlationId
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        merchantId:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        holdLedgerTransactionId:
+          type: string
+          format: uuid
+        resolutionLedgerTransactionId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        disputeFeeCents:
+          type: integer
+          format: int64
+          minimum: 0
+        currency:
+          type: string
+          example: BRL
+        reasonCode:
+          $ref: "#/components/schemas/DisputeReasonCode"
+        reasonDescription:
+          type:
+            - string
+            - "null"
+        resolutionNotes:
+          type:
+            - string
+            - "null"
+        status:
+          $ref: "#/components/schemas/DisputeStatus"
+        resolvedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        resolvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        idempotencyKey:
+          type: string
+        correlationId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DisputePageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DisputeResponse"
         page:
           type: integer
           format: int32

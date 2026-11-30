@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "a7f3c9d0-1b2c-4d3e-9f4a-202611250001",
-    "name": "LedgerPulse Platform API v1.1.0",
-    "description": "Coleção oficial v1.1.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
+    "name": "LedgerPulse Platform API v1.2.0",
+    "description": "Coleção oficial v1.2.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1, Disputes v1.2, Webhook Lifecycle/Secret Rotation/Batch DLQ Replay v1.2, Risk Rules/Batch v1.2 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -62,12 +62,22 @@
       "type": "string"
     },
     {
+      "key": "endpointId",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "deliveryId",
       "value": "",
       "type": "string"
     },
     {
       "key": "payoutId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "disputeId",
       "value": "",
       "type": "string"
     }
@@ -948,6 +958,56 @@
           }
         },
         {
+          "name": "GET Risk Rules Catalog (v1.2)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{riskUrl}}/v1/risk/rules",
+              "host": [
+                "{{riskUrl}}"
+              ],
+              "path": [
+                "v1",
+                "risk",
+                "rules"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Evaluate Risk Batch (snake_case, v1.2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"payment_id\": \"e1d2c3b4-5a6b-4c7d-8e9f-001122334455\",\n      \"merchant_id\": \"{{merchantId}}\",\n      \"payer_id\": \"payer-98765\",\n      \"amount_cents\": 15000,\n      \"payment_method\": \"CARD\",\n      \"ip_country\": \"BR\",\n      \"velocity_1h\": 1,\n      \"hour_of_day\": 14,\n      \"account_age_days\": 180\n    },\n    {\n      \"payment_id\": \"f2e3d4c5-6b7c-4d8e-9f0a-112233445566\",\n      \"merchant_id\": \"{{merchantId}}\",\n      \"payer_id\": \"payer-risk-02\",\n      \"amount_cents\": 120000,\n      \"payment_method\": \"CARD\",\n      \"ip_country\": \"US\",\n      \"velocity_1h\": 6,\n      \"hour_of_day\": 2,\n      \"account_age_days\": 5\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{riskUrl}}/v1/risk/evaluate/batch",
+              "host": [
+                "{{riskUrl}}"
+              ],
+              "path": [
+                "v1",
+                "risk",
+                "evaluate",
+                "batch"
+              ]
+            }
+          }
+        },
+        {
           "name": "GET Risk Engine Metrics",
           "request": {
             "method": "GET",
@@ -993,6 +1053,22 @@
         },
         {
           "name": "POST Create Webhook Endpoint (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.id) {",
+                  "        pm.collectionVariables.set('endpointId', json.id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -1029,6 +1105,22 @@
         },
         {
           "name": "GET List Webhook Endpoints",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.items && json.items.length > 0 && !pm.collectionVariables.get('endpointId')) {",
+                  "        pm.collectionVariables.set('endpointId', json.items[0].id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [
@@ -1061,6 +1153,74 @@
                   "key": "size",
                   "value": "20"
                 }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH Update Webhook Endpoint Status (ADMIN, v1.2)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"PAUSED\"\n}"
+            },
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/endpoints/{{endpointId}}/status",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "endpoints",
+                "{{endpointId}}",
+                "status"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Rotate Webhook Endpoint Secret (ADMIN, one-time reveal, v1.2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/endpoints/{{endpointId}}/rotate-secret",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "endpoints",
+                "{{endpointId}}",
+                "rotate-secret"
               ]
             }
           }
@@ -1250,6 +1410,43 @@
                 "dlq",
                 "{{deliveryId}}",
                 "replay"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Batch Replay DLQ Deliveries (ADMIN/ANALYST, v1.2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"eventType\": \"payment.settled\",\n  \"limit\": 25\n}"
+            },
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/dlq/replay-batch",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "dlq",
+                "replay-batch"
               ]
             }
           }
@@ -1449,6 +1646,187 @@
                 "v1",
                 "payouts",
                 "{{payoutId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 · Disputes / Chargebacks (v1.2)",
+      "item": [
+        {
+          "name": "POST Open Dispute (X-API-Key + Idempotency, v1.2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Open Dispute retorna 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('disputeId', json.id);",
+                  "    if (json.holdLedgerTransactionId) {",
+                  "        pm.collectionVariables.set('ledgerTransactionId', json.holdLedgerTransactionId);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentId\": \"{{paymentId}}\",\n  \"amountCents\": 5000,\n  \"reasonCode\": \"FRAUDULENT\",\n  \"reasonDescription\": \"Portador contestou compra via app do banco\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/disputes",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "disputes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET List Disputes (v1.2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.items && json.items.length > 0 && !pm.collectionVariables.get('disputeId')) {",
+                  "        pm.collectionVariables.set('disputeId', json.items[0].id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/disputes?page=0&size=20",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "disputes"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Dispute By ID (v1.2)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/disputes/{{disputeId}}",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "disputes",
+                "{{disputeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Resolve Dispute (ADMIN/ANALYST, v1.2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"LOST\",\n  \"resolutionNotes\": \"Evidencia de entrega nao apresentada no prazo do emissor\",\n  \"applyDisputeFee\": true\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/disputes/{{disputeId}}/resolve",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "disputes",
+                "{{disputeId}}",
+                "resolve"
               ]
             }
           }

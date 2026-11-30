@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -51,6 +52,21 @@ public class WebhookManagementController {
         return ResponseEntity.ok(managementService.listEndpoints(merchantId, status, page, size));
     }
 
+    @PatchMapping("/endpoints/{endpointId}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<WebhookEndpointResponse> updateEndpointStatus(
+            @PathVariable UUID endpointId,
+            @Valid @RequestBody UpdateWebhookEndpointStatusRequest request
+    ) {
+        return ResponseEntity.ok(managementService.updateEndpointStatus(endpointId, request));
+    }
+
+    @PostMapping("/endpoints/{endpointId}/rotate-secret")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<RotateWebhookSecretResponse> rotateEndpointSecret(@PathVariable UUID endpointId) {
+        return ResponseEntity.ok(managementService.rotateEndpointSecret(endpointId));
+    }
+
     @GetMapping("/deliveries")
     public ResponseEntity<PageResponse<WebhookDeliveryResponse>> listDeliveries(
             @RequestParam(defaultValue = "0") @Min(0) int page,
@@ -67,5 +83,13 @@ public class WebhookManagementController {
     @PreAuthorize("hasAnyRole('ADMIN', 'ANALYST')")
     public ResponseEntity<DlqReplayResponse> replayDlqDelivery(@PathVariable UUID deliveryId) {
         return ResponseEntity.ok(managementService.replayDlqDelivery(deliveryId));
+    }
+
+    @PostMapping("/dlq/replay-batch")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ANALYST')")
+    public ResponseEntity<BatchDlqReplayResponse> replayDlqBatch(
+            @Valid @RequestBody(required = false) BatchDlqReplayRequest request
+    ) {
+        return ResponseEntity.ok(managementService.replayDlqBatch(request));
     }
 }

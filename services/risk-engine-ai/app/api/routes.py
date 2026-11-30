@@ -4,14 +4,19 @@ import time
 
 from fastapi import APIRouter, Header, Response
 
+from app.config import ALGORITHM_NAME, BLOCK_THRESHOLD, REVIEW_THRESHOLD
 from app.ml.model_loader import load_model_bundle
 from app.schemas import (
     ModelInfoResponse,
+    RiskBatchEvaluateRequest,
+    RiskBatchEvaluateResponse,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
     RiskHealthResponse,
+    RiskRulesCatalogResponse,
 )
 from app.scoring.engine import score_payment_risk
+from app.scoring.rules import get_rule_catalog
 
 logger = logging.getLogger("risk-engine-ai")
 router = APIRouter()
@@ -22,6 +27,7 @@ _DECISION_COUNTS: dict[str, int] = {
     "REVIEW": 0,
     "BLOCK": 0,
 }
+_BATCH_EVALUATION_COUNT = 0
 _HISTOGRAM_BUCKETS: tuple[tuple[str, float], ...] = (
     ("0.005", 0.005),
     ("0.01", 0.01),
@@ -48,6 +54,12 @@ def _record_evaluation_metrics(decision: str, elapsed_seconds: float) -> None:
                 _LATENCY_BUCKET_COUNTS[label] += 1
 
 
+def _record_batch_evaluation_metric() -> None:
+    global _BATCH_EVALUATION_COUNT
+    with _METRICS_LOCK:
+        _BATCH_EVALUATION_COUNT += 1
+
+
 @router.get("/health", response_model=RiskHealthResponse, tags=["Health"])
 def get_health() -> RiskHealthResponse:
     bundle = load_model_bundle()
@@ -62,6 +74,18 @@ def get_health() -> RiskHealthResponse:
 def get_model_info() -> ModelInfoResponse:
     bundle = load_model_bundle()
     return ModelInfoResponse(**bundle.metadata)
+
+
+@router.get("/v1/risk/rules", response_model=RiskRulesCatalogResponse, tags=["Risk"])
+def get_risk_rules() -> RiskRulesCatalogResponse:
+    bundle = load_model_bundle()
+    return RiskRulesCatalogResponse(
+        model_version=str(bundle.metadata["modelVersion"]),
+        algorithm=str(bundle.metadata.get("algorithm", ALGORITHM_NAME)),
+        review_threshold=REVIEW_THRESHOLD,
+        block_threshold=BLOCK_THRESHOLD,
+        rules=get_rule_catalog(),
+    )
 
 
 @router.post("/v1/risk/evaluate", response_model=RiskEvaluateResponse, tags=["Risk"])
@@ -84,11 +108,66 @@ def evaluate_risk(
     return result
 
 
+@router.post("/v1/risk/evaluate/batch", response_model=RiskBatchEvaluateResponse, tags=["Risk"])
+def evaluate_risk_batch(
+    payload: RiskBatchEvaluateRequest,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+) -> RiskBatchEvaluateResponse:
+    bundle = load_model_bundle()
+    results: list[RiskEvaluateResponse] = []
+    approve_count = 0
+    review_count = 0
+    block_count = 0
+    total_score = 0
+    max_score = 0
+
+    for item in payload.items:
+        item_start = time.perf_counter()
+        result = score_payment_risk(item, bundle)
+        item_elapsed = time.perf_counter() - item_start
+        _record_evaluation_metrics(result.decision, item_elapsed)
+        results.append(result)
+
+        total_score += result.risk_score
+        if result.risk_score > max_score:
+            max_score = result.risk_score
+        if result.decision == "APPROVE":
+            approve_count += 1
+        elif result.decision == "REVIEW":
+            review_count += 1
+        else:
+            block_count += 1
+
+    _record_batch_evaluation_metric()
+    total = len(results)
+    avg_score = round(total_score / total, 2)
+    logger.info(
+        "Evaluated risk batch total=%d approve=%d review=%d block=%d max_score=%d correlationId=%s",
+        total,
+        approve_count,
+        review_count,
+        block_count,
+        max_score,
+        x_correlation_id or "",
+    )
+    return RiskBatchEvaluateResponse(
+        total=total,
+        approve_count=approve_count,
+        review_count=review_count,
+        block_count=block_count,
+        avg_risk_score=avg_score,
+        max_risk_score=max_score,
+        model_version=str(bundle.metadata["modelVersion"]),
+        results=results,
+    )
+
+
 @router.get("/metrics", tags=["Observability"])
 def get_metrics() -> Response:
     bundle = load_model_bundle()
     with _METRICS_LOCK:
         counts = dict(_DECISION_COUNTS)
+        batch_count = _BATCH_EVALUATION_COUNT
         bucket_counts = dict(_LATENCY_BUCKET_COUNTS)
         latency_sum = _LATENCY_SUM_SECONDS
         latency_count = _LATENCY_COUNT
@@ -104,6 +183,9 @@ def get_metrics() -> Response:
         lines.append(f'risk_evaluation_total{{decision="{decision}"}} {count}')
 
     lines.extend([
+        "# HELP risk_batch_evaluation_total Total batch risk evaluation requests",
+        "# TYPE risk_batch_evaluation_total counter",
+        f"risk_batch_evaluation_total {batch_count}",
         "# HELP risk_evaluation_latency_seconds Risk evaluation duration histogram",
         "# TYPE risk_evaluation_latency_seconds histogram",
     ])

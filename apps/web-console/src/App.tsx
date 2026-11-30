@@ -4,6 +4,7 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { AccountsPage } from './pages/AccountsPage';
 import { CheckoutSimulatorPage } from './pages/CheckoutSimulatorPage';
+import { DisputesCenterPage } from './pages/DisputesCenterPage';
 import { ExecutiveDashboardPage } from './pages/ExecutiveDashboardPage';
 import { FraudReviewCenterPage } from './pages/FraudReviewCenterPage';
 import { LedgerAuditPage } from './pages/LedgerAuditPage';
@@ -28,6 +29,7 @@ export function App() {
               <Route path="/webhooks" element={<WebhooksConsolePage />} />
               <Route path="/checkout-simulator" element={<CheckoutSimulatorPage />} />
               <Route path="/payments" element={<PaymentsExplorerPage />} />
+              <Route path="/disputes" element={<DisputesCenterPage />} />
               <Route path="/reconciliation" element={<ReconciliationPage />} />
             </Route>
           </Route>

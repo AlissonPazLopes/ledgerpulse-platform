@@ -5,6 +5,7 @@ import {
   BookOpenCheck,
   CreditCard,
   FileCheck2,
+  Gavel,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -69,6 +70,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Pagamentos & Estornos',
     subtitle: 'Splits & Refunds',
     icon: Receipt,
+  },
+  {
+    to: '/disputes',
+    label: 'Central de Disputas',
+    subtitle: 'Chargebacks & Hold',
+    icon: Gavel,
   },
   {
     to: '/reconciliation',

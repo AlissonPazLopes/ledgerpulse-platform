@@ -1,5 +1,6 @@
 package dev.ledgerpulse.core.observability;
 
+import dev.ledgerpulse.core.dispute.domain.DisputeReasonCode;
 import dev.ledgerpulse.core.payment.domain.PaymentMethod;
 import dev.ledgerpulse.core.payment.domain.PaymentStatus;
 import dev.ledgerpulse.core.payment.domain.RiskDecision;
@@ -74,6 +75,17 @@ public class LedgerCoreMetrics {
                 .description("Total merchant/recipient payouts processed by method and status")
                 .tag("method", methodTag)
                 .tag("status", statusTag)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    public void recordDisputeEvent(String action, DisputeReasonCode reasonCode) {
+        String actionTag = action != null ? action : "unknown";
+        String reasonTag = reasonCode != null ? reasonCode.name() : "UNKNOWN";
+        Counter.builder("ledger_disputes_total")
+                .description("Total dispute lifecycle events processed by action and reason")
+                .tag("action", actionTag)
+                .tag("reason", reasonTag)
                 .register(meterRegistry)
                 .increment();
     }

@@ -14,8 +14,11 @@ vi.mock('../services/webhooksService', () => ({
   webhooksService: {
     listWebhookEndpoints: vi.fn(),
     createWebhookEndpoint: vi.fn(),
+    updateEndpointStatus: vi.fn(),
+    rotateEndpointSecret: vi.fn(),
     listWebhookDeliveries: vi.fn(),
     replayDlqDelivery: vi.fn(),
+    replayDlqBatch: vi.fn(),
     getSinkMode: vi.fn(),
     updateSinkMode: vi.fn(),
   },
@@ -137,12 +140,102 @@ describe('WebhooksConsolePage', () => {
     });
 
     // Trigger DLQ Replay
-    await user.click(screen.getByRole('button', { name: /replay dlq/i }));
+    await user.click(screen.getByRole('button', { name: /^replay dlq$/i }));
     await waitFor(() => {
       expect(webhooksService.replayDlqDelivery).toHaveBeenCalledWith(DLQ_DELIVERY.id);
     });
 
     expect(await screen.findByText(/replay dlq executado para/i)).toBeInTheDocument();
     expect(webhooksService.listWebhookDeliveries).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses/reactivates endpoints, rotates HMAC secret with one-time reveal, and triggers batch DLQ replay', async () => {
+    const user = userEvent.setup();
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    vi.mocked(webhooksService.updateEndpointStatus)
+      .mockResolvedValueOnce({
+        ...SAMPLE_ENDPOINT,
+        status: 'PAUSED',
+      })
+      .mockResolvedValueOnce({
+        ...SAMPLE_ENDPOINT,
+        status: 'ACTIVE',
+      });
+
+    const rotatedSecret =
+      'whsec_9f8e7d6c5b4a32109f8e7d6c5b4a32109f8e7d6c5b4a32109f8e7d6c5b4a3210';
+
+    vi.mocked(webhooksService.rotateEndpointSecret).mockResolvedValue({
+      endpointId: SAMPLE_ENDPOINT.id,
+      merchantId: SAMPLE_ENDPOINT.merchantId,
+      signingSecret: rotatedSecret,
+      secretPreview: 'whsec_****3210',
+      rotatedAt: '2026-11-30T10:45:00Z',
+    });
+
+    vi.mocked(webhooksService.replayDlqBatch).mockResolvedValue({
+      requestedLimit: 25,
+      replayedCount: 3,
+      deliveredCount: 2,
+      failedCount: 1,
+      results: [],
+    });
+
+    render(<WebhooksConsolePage />);
+
+    expect(await screen.findByText('whsec_****2026')).toBeInTheDocument();
+
+    // Pause endpoint
+    await user.click(screen.getByRole('button', { name: /Pausar endpoint/i }));
+    await waitFor(() => {
+      expect(webhooksService.updateEndpointStatus).toHaveBeenCalledWith(
+        SAMPLE_ENDPOINT.id,
+        'PAUSED',
+      );
+    });
+    expect((await screen.findAllByText('PAUSED')).length).toBeGreaterThanOrEqual(1);
+
+    // Reactivate endpoint
+    await user.click(screen.getByRole('button', { name: /Reativar endpoint/i }));
+    await waitFor(() => {
+      expect(webhooksService.updateEndpointStatus).toHaveBeenCalledWith(
+        SAMPLE_ENDPOINT.id,
+        'ACTIVE',
+      );
+    });
+
+    // Rotate HMAC secret -> one-time reveal + copy
+    await user.click(screen.getByRole('button', { name: /Rotacionar secret/i }));
+    await waitFor(() => {
+      expect(webhooksService.rotateEndpointSecret).toHaveBeenCalledWith(SAMPLE_ENDPOINT.id);
+    });
+
+    expect(await screen.findByText(rotatedSecret)).toBeInTheDocument();
+    expect(screen.getAllByText('whsec_****3210').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getByRole('button', { name: /Copiar Secret/i }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith(rotatedSecret);
+    });
+    expect(await screen.findByRole('button', { name: /Copiado!/i })).toBeInTheDocument();
+
+    // Batch DLQ Replay
+    await user.click(screen.getByRole('button', { name: /Replay DLQ em Lote/i }));
+    await waitFor(() => {
+      expect(webhooksService.replayDlqBatch).toHaveBeenCalledWith({
+        merchantId: undefined,
+        eventType: undefined,
+        limit: 25,
+      });
+    });
+
+    expect(
+      await screen.findByText(/replayedCount: 3 · deliveredCount: 2 · failedCount: 1/i),
+    ).toBeInTheDocument();
   });
 });
