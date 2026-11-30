@@ -49,6 +49,9 @@ const REFERENCE_TYPE_OPTIONS: Array<{ value: LedgerReferenceType | ''; label: st
   { value: 'PAYMENT_SETTLEMENT', label: 'PAYMENT_SETTLEMENT' },
   { value: 'PAYMENT_REFUND', label: 'PAYMENT_REFUND' },
   { value: 'MERCHANT_PAYOUT', label: 'MERCHANT_PAYOUT' },
+  { value: 'DISPUTE_HOLD', label: 'DISPUTE_HOLD' },
+  { value: 'DISPUTE_RELEASE', label: 'DISPUTE_RELEASE' },
+  { value: 'DISPUTE_FEE', label: 'DISPUTE_FEE' },
   { value: 'MANUAL_ADJUSTMENT', label: 'MANUAL_ADJUSTMENT' },
 ];
 

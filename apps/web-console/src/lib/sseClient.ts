@@ -40,6 +40,8 @@ const DOMAIN_EVENT_TYPES = new Set<SseDomainEventType>([
   'risk.feedback.recorded',
   'reconciliation.completed',
   'payout.settled',
+  'dispute.opened',
+  'dispute.resolved',
 ]);
 
 export function parseSseFrame(rawBlock: string): ParsedSseFrame | null {

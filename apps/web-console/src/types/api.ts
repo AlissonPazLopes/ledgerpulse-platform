@@ -79,7 +79,10 @@ export type LedgerReferenceType =
   | 'PAYMENT_SETTLEMENT'
   | 'PAYMENT_REFUND'
   | 'MANUAL_ADJUSTMENT'
-  | 'MERCHANT_PAYOUT';
+  | 'MERCHANT_PAYOUT'
+  | 'DISPUTE_HOLD'
+  | 'DISPUTE_RELEASE'
+  | 'DISPUTE_FEE';
 
 export type EntryDirection = 'DEBIT' | 'CREDIT';
 
@@ -254,6 +257,32 @@ export interface DlqReplayResponse {
   errorMessage?: string | null;
 }
 
+export interface UpdateWebhookEndpointStatusRequest {
+  status: WebhookEndpointStatus;
+}
+
+export interface RotateWebhookSecretResponse {
+  endpointId: string;
+  merchantId: string;
+  signingSecret: string;
+  secretPreview: string;
+  rotatedAt: string;
+}
+
+export interface BatchDlqReplayRequest {
+  merchantId?: string | null;
+  eventType?: string | null;
+  limit?: number | null;
+}
+
+export interface BatchDlqReplayResponse {
+  requestedLimit: number;
+  replayedCount: number;
+  deliveredCount: number;
+  failedCount: number;
+  results: DlqReplayResponse[];
+}
+
 export type SinkMode = 'OK_200' | 'FAIL_500' | 'TIMEOUT';
 
 export interface SinkModeResponse {
@@ -307,7 +336,9 @@ export type SseDomainEventType =
   | 'payment.refunded'
   | 'risk.feedback.recorded'
   | 'reconciliation.completed'
-  | 'payout.settled';
+  | 'payout.settled'
+  | 'dispute.opened'
+  | 'dispute.resolved';
 
 export interface SseDomainEvent {
   eventId: string;
@@ -410,6 +441,52 @@ export interface PayoutResponse {
   idempotencyKey: string;
   correlationId: string;
   createdAt: string;
+}
+
+export type DisputeReasonCode =
+  | 'FRAUDULENT'
+  | 'DUPLICATE'
+  | 'PRODUCT_NOT_RECEIVED'
+  | 'UNRECOGNIZED'
+  | 'CREDIT_NOT_PROCESSED';
+
+export type DisputeStatus = 'OPEN' | 'WON' | 'LOST';
+
+export type DisputeOutcome = 'WON' | 'LOST';
+
+export interface Dispute {
+  id: string;
+  merchantId: string;
+  paymentId: string;
+  accountId: string;
+  holdLedgerTransactionId: string;
+  resolutionLedgerTransactionId?: string | null;
+  amountCents: number;
+  disputeFeeCents: number;
+  currency: string;
+  reasonCode: DisputeReasonCode;
+  reasonDescription?: string | null;
+  resolutionNotes?: string | null;
+  status: DisputeStatus;
+  resolvedBy?: string | null;
+  resolvedAt?: string | null;
+  idempotencyKey: string;
+  correlationId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateDisputeRequest {
+  paymentId: string;
+  amountCents: number;
+  reasonCode: DisputeReasonCode;
+  reasonDescription?: string | null;
+}
+
+export interface ResolveDisputeRequest {
+  outcome: DisputeOutcome;
+  resolutionNotes: string;
+  applyDisputeFee?: boolean;
 }
 
 

@@ -1,6 +1,7 @@
 import type {
   AccountStatus,
   AccountType,
+  DisputeStatus,
   EntryDirection,
   LedgerReferenceType,
   PaymentStatus,
@@ -63,6 +64,18 @@ export const LEDGER_REFERENCE_BADGE_MAP: Record<
   MERCHANT_PAYOUT: {
     label: 'MERCHANT_PAYOUT',
     badgeClass: 'border-violet-500/35 bg-violet-500/15 text-violet-300',
+  },
+  DISPUTE_HOLD: {
+    label: 'DISPUTE_HOLD',
+    badgeClass: 'border-rose-500/35 bg-rose-500/15 text-rose-300',
+  },
+  DISPUTE_RELEASE: {
+    label: 'DISPUTE_RELEASE',
+    badgeClass: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
+  },
+  DISPUTE_FEE: {
+    label: 'DISPUTE_FEE',
+    badgeClass: 'border-amber-500/35 bg-amber-500/15 text-amber-300',
   },
 };
 
@@ -151,5 +164,23 @@ export const PAYMENT_STATUS_BADGE_MAP: Record<
   REFUNDED: {
     label: 'REFUNDED',
     badgeClass: 'border-violet-500/35 bg-violet-500/15 text-violet-300',
+  },
+};
+
+export const DISPUTE_STATUS_BADGE_MAP: Record<
+  DisputeStatus,
+  { label: string; badgeClass: string }
+> = {
+  OPEN: {
+    label: 'OPEN',
+    badgeClass: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  },
+  WON: {
+    label: 'WON',
+    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  LOST: {
+    label: 'LOST',
+    badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
   },
 };
