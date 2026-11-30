@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   CheckCircle2,
+  Download,
   Filter,
   Lock,
   PlusCircle,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CreateAccountModal } from '../components/CreateAccountModal';
 import { CreatePayoutModal } from '../components/CreatePayoutModal';
+import { CreateTransferModal } from '../components/CreateTransferModal';
 import { PaginationControls } from '../components/PaginationControls';
 import { ProblemDetailAlert } from '../components/ProblemDetailAlert';
 import { useAuth } from '../context/AuthContext';
@@ -21,6 +24,7 @@ import { formatDateTimeParts, isValidUuid, truncateId } from '../lib/formatters'
 import { ApiError } from '../lib/httpClient';
 import { accountsService } from '../services/accountsService';
 import { payoutsService, type CreatePayoutResult } from '../services/payoutsService';
+import type { CreateTransferResult } from '../services/transfersService';
 import type {
   Account,
   AccountType,
@@ -77,6 +81,12 @@ export function AccountsPage() {
   const [payoutsProblem, setPayoutsProblem] = useState<ProblemDetail | null>(null);
   const [payoutTargetAccount, setPayoutTargetAccount] = useState<Account | null>(null);
   const [lastPayoutResult, setLastPayoutResult] = useState<CreatePayoutResult | null>(null);
+
+  // Internal transfers & statement CSV (v1.3)
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [lastTransferResult, setLastTransferResult] = useState<CreateTransferResult | null>(null);
+  const [downloadingStatementId, setDownloadingStatementId] = useState<string | null>(null);
+  const [statementDownloadBanner, setStatementDownloadBanner] = useState<string | null>(null);
 
   const loadAccounts = useCallback(async () => {
     setIsLoading(true);
@@ -206,6 +216,39 @@ export function AccountsPage() {
     }
   };
 
+  const handleTransferCreated = (result: CreateTransferResult) => {
+    setIsTransferModalOpen(false);
+    setLastTransferResult(result);
+    void loadAccounts();
+  };
+
+  const handleDownloadStatementCsv = async (accountId: string) => {
+    setDownloadingStatementId(accountId);
+    setProblem(null);
+    setStatementDownloadBanner(null);
+
+    try {
+      await accountsService.downloadAccountStatementCsv(accountId);
+      setStatementDownloadBanner(`account-statement-${accountId}.csv`);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setProblem(error.problem);
+      } else {
+        setProblem({
+          type: 'https://ledgerpulse.dev/errors/unexpected',
+          title: 'Erro ao baixar extrato CSV',
+          status: 500,
+          detail: 'Não foi possível exportar /api/v1/accounts/{id}/statement.csv.',
+          instance: `/api/v1/accounts/${accountId}/statement.csv`,
+          correlationId: 'unavailable',
+          timestamp: new Date().toISOString(),
+        });
+      }
+    } finally {
+      setDownloadingStatementId(null);
+    }
+  };
+
   const hasActiveFilters = Boolean(
     appliedFilters.accountType || appliedFilters.merchantId.trim(),
   );
@@ -241,6 +284,21 @@ export function AccountsPage() {
 
           <button
             type="button"
+            disabled={!canPayout}
+            onClick={() => setIsTransferModalOpen(true)}
+            title={
+              canPayout
+                ? 'Executar transferência interna entre contas MERCHANT/RECIPIENT'
+                : 'Transferências internas restritas aos perfis ADMIN e ANALYST'
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:border-slate-800 disabled:bg-slate-800 disabled:text-slate-500"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+            <span>Transferência Interna</span>
+          </button>
+
+          <button
+            type="button"
             disabled={!isAdmin}
             onClick={() => setIsCreateModalOpen(true)}
             title={
@@ -266,8 +324,8 @@ export function AccountsPage() {
           <p>
             <strong>Permissão {user?.role ?? 'OPERADOR'}:</strong>{' '}
             {canPayout
-              ? 'você pode consultar contas e solicitar saques (POST /api/v1/payouts), porém a criação de contas via POST /api/v1/accounts é exclusiva do perfil ADMIN.'
-              : 'acesso somente leitura — criação de contas e saques (payouts) exigem permissões elevadas.'}
+              ? 'você pode consultar contas, baixar extratos CSV, solicitar saques (POST /api/v1/payouts) e realizar transferências internas (POST /api/v1/transfers), porém a criação de contas via POST /api/v1/accounts é exclusiva do perfil ADMIN.'
+              : 'acesso somente leitura — você pode consultar contas e baixar extratos CSV, porém criação de contas, transferências e saques exigem permissões elevadas.'}
           </p>
         </div>
       )}
@@ -301,6 +359,69 @@ export function AccountsPage() {
             type="button"
             aria-label="Fechar aviso de saque"
             onClick={() => setLastPayoutResult(null)}
+            className="rounded p-1 text-emerald-300 hover:bg-emerald-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Internal Transfer Success Feedback */}
+      {lastTransferResult && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-3 text-xs text-cyan-100"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ArrowLeftRight className="h-4 w-4 shrink-0 text-cyan-400" />
+            <span>
+              Transferência interna de{' '}
+              <strong className="font-mono">
+                {formatCurrencyFromCents(
+                  lastTransferResult.transfer.amountCents,
+                  parseSupportedCurrency(lastTransferResult.transfer.currency),
+                )}
+              </strong>{' '}
+              de <strong>{lastTransferResult.transfer.sourceHolderName}</strong> para{' '}
+              <strong>{lastTransferResult.transfer.destinationHolderName}</strong> concluída (
+              <code className="font-mono text-cyan-200">
+                tx: {truncateId(lastTransferResult.transfer.ledgerTransactionId)}
+              </code>
+              ).
+            </span>
+            {lastTransferResult.idempotentReplay && (
+              <span className="rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-200">
+                X-Idempotent-Replay: true
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de transferência"
+            onClick={() => setLastTransferResult(null)}
+            className="rounded p-1 text-cyan-300 hover:bg-cyan-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* CSV Statement Download Feedback */}
+      {statementDownloadBanner && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
+        >
+          <div className="flex items-center gap-2.5">
+            <Download className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>
+              Extrato CSV exportado: <code className="font-mono">{statementDownloadBanner}</code>
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de extrato CSV"
+            onClick={() => setStatementDownloadBanner(null)}
             className="rounded p-1 text-emerald-300 hover:bg-emerald-500/20"
           >
             <X className="h-4 w-4" />
@@ -608,6 +729,21 @@ export function AccountsPage() {
                               {isInspectingId === account.id ? 'Consultando...' : 'Consultar'}
                             </button>
 
+                            <button
+                              type="button"
+                              disabled={downloadingStatementId === account.id}
+                              onClick={() => void handleDownloadStatementCsv(account.id)}
+                              aria-label={`Extrato CSV de ${account.holderName}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-50"
+                            >
+                              <Download className="h-3 w-3" />
+                              <span>
+                                {downloadingStatementId === account.id
+                                  ? 'Baixando...'
+                                  : 'Extrato CSV'}
+                              </span>
+                            </button>
+
                             {account.status === 'ACTIVE' &&
                               (account.accountType === 'MERCHANT' ||
                                 account.accountType === 'RECIPIENT') && (
@@ -834,6 +970,13 @@ export function AccountsPage() {
         isOpen={Boolean(payoutTargetAccount)}
         onClose={() => setPayoutTargetAccount(null)}
         onPayoutCreated={handlePayoutCreated}
+      />
+
+      <CreateTransferModal
+        accounts={items}
+        isOpen={isTransferModalOpen}
+        onClose={() => setIsTransferModalOpen(false)}
+        onTransferCreated={handleTransferCreated}
       />
     </div>
   );
