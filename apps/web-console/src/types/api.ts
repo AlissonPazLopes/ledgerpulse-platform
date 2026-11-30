@@ -82,7 +82,8 @@ export type LedgerReferenceType =
   | 'MERCHANT_PAYOUT'
   | 'DISPUTE_HOLD'
   | 'DISPUTE_RELEASE'
-  | 'DISPUTE_FEE';
+  | 'DISPUTE_FEE'
+  | 'INTERNAL_TRANSFER';
 
 export type EntryDirection = 'DEBIT' | 'CREDIT';
 
@@ -338,7 +339,8 @@ export type SseDomainEventType =
   | 'reconciliation.completed'
   | 'payout.settled'
   | 'dispute.opened'
-  | 'dispute.resolved';
+  | 'dispute.resolved'
+  | 'transfer.completed';
 
 export interface SseDomainEvent {
   eventId: string;
@@ -487,6 +489,97 @@ export interface ResolveDisputeRequest {
   outcome: DisputeOutcome;
   resolutionNotes: string;
   applyDisputeFee?: boolean;
+}
+
+export interface CreateInternalTransferRequest {
+  sourceAccountId: string;
+  destinationAccountId: string;
+  amountCents: number;
+  currency: 'BRL';
+  description?: string | null;
+}
+
+export interface InternalTransfer {
+  id: string;
+  sourceAccountId: string;
+  sourceAccountType: AccountType;
+  sourceHolderName: string;
+  destinationAccountId: string;
+  destinationAccountType: AccountType;
+  destinationHolderName: string;
+  ledgerTransactionId: string;
+  amountCents: number;
+  sourceBalanceAfterCents: number;
+  destinationBalanceAfterCents: number;
+  currency: string;
+  description?: string | null;
+  initiatedBy: string;
+  idempotencyKey: string;
+  correlationId: string;
+  createdAt: string;
+}
+
+export type MerchantStatus = 'ACTIVE' | 'SUSPENDED';
+
+export interface MerchantAdmin {
+  id: string;
+  name: string;
+  defaultFeeBps: number;
+  status: MerchantStatus;
+  apiKeyFingerprint: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateMerchantRequest {
+  name: string;
+  defaultFeeBps: number;
+}
+
+export interface CreateMerchantResponse {
+  id: string;
+  name: string;
+  defaultFeeBps: number;
+  status: MerchantStatus;
+  primaryAccountId: string;
+  apiKey: string;
+  apiKeyFingerprint: string;
+  createdAt: string;
+}
+
+export interface UpdateMerchantStatusRequest {
+  status: MerchantStatus;
+}
+
+export interface RotateMerchantApiKeyResponse {
+  merchantId: string;
+  name: string;
+  apiKey: string;
+  apiKeyFingerprint: string;
+  rotatedAt: string;
+}
+
+export interface WebhookTestPingResponse {
+  endpointId: string;
+  targetUrl: string;
+  delivered: boolean;
+  httpStatus?: number | null;
+  latencyMs: number;
+  signatureHeader: string;
+  errorMessage?: string | null;
+  testedAt: string;
+}
+
+export interface WebhookSummaryResponse {
+  totalEndpoints: number;
+  activeEndpoints: number;
+  pausedEndpoints: number;
+  totalDeliveries: number;
+  deliveredCount: number;
+  pendingCount: number;
+  retryingCount: number;
+  dlqCount: number;
+  averageLatencyMs: number;
 }
 
 

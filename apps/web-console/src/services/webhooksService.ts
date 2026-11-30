@@ -13,6 +13,8 @@ import type {
   WebhookDeliveryStatus,
   WebhookEndpoint,
   WebhookEndpointStatus,
+  WebhookSummaryResponse,
+  WebhookTestPingResponse,
 } from '../types/api';
 
 export interface ListWebhookEndpointsParams {
@@ -139,5 +141,21 @@ export const webhooksService = {
         service: 'webhook',
       },
     );
+  },
+
+  testPingEndpoint(endpointId: string): Promise<WebhookTestPingResponse> {
+    return httpClient.post<WebhookTestPingResponse>(
+      `/api/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/test-ping`,
+      undefined,
+      {
+        service: 'webhook',
+      },
+    );
+  },
+
+  getWebhookSummary(): Promise<WebhookSummaryResponse> {
+    return httpClient.get<WebhookSummaryResponse>('/api/v1/webhooks/summary', {
+      service: 'webhook',
+    });
   },
 };

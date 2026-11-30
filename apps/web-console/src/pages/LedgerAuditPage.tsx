@@ -52,6 +52,7 @@ const REFERENCE_TYPE_OPTIONS: Array<{ value: LedgerReferenceType | ''; label: st
   { value: 'DISPUTE_HOLD', label: 'DISPUTE_HOLD' },
   { value: 'DISPUTE_RELEASE', label: 'DISPUTE_RELEASE' },
   { value: 'DISPUTE_FEE', label: 'DISPUTE_FEE' },
+  { value: 'INTERNAL_TRANSFER', label: 'INTERNAL_TRANSFER' },
   { value: 'MANUAL_ADJUSTMENT', label: 'MANUAL_ADJUSTMENT' },
 ];
 
