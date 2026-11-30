@@ -1,12 +1,12 @@
-# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.0.0`)
+# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.2.0`)
 
-> **Versão:** `v1.1.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1`)  
+> **Versão:** `v1.2.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1` + Disputes, Risk Batch & Webhook Lifecycle `v1.2`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
-> **Consumidores:** Chat 02 (instrumentação Micrometer/Prometheus nos 3 serviços) e Chat 04 (scrape `prometheus.yml` + dashboards provisionados Grafana)
+> **Consumidores:** Chat 02 (instrumentação Micrometer/Prometheus nos 3 serviços) e Chat 04 (scrape `prometheus.yml`, `alerts.yml` e dashboards provisionados Grafana)
 
 ---
 
-## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.0.0`)
+## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.2.0`)
 
 Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenMetrics sem uso de ponto flutuante monetário (valores em contadores de evento, segundos de latência ou códigos de estado).
 
@@ -17,6 +17,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `ledger_payments_total` | `Counter` | `status`, `method`, `decision` | Total de pagamentos processados por estado resultante (`SETTLED`, `MANUAL_REVIEW`, `DECLINED`), método (`CARD`, `PIX`, `BOLETO`) e decisão de risco (`APPROVE`, `REVIEW`, `BLOCK`). |
 | `ledger_refunds_total` | `Counter` | `status` | Total de estornos compensatórios concluídos (`PARTIALLY_REFUNDED`, `REFUNDED`). |
 | `ledger_payouts_total` | `Counter` | `method`, `status` | Total de payouts/saques processados por método (`PIX`, `BANK_TRANSFER`) e status (`SETTLED`) (`v1.1`). |
+| `ledger_disputes_total` | `Counter` | `action`, `reason` | Total de eventos de ciclo de vida de disputas/chargebacks (`action`: `opened`, `won`, `lost`; `reason`: `FRAUDULENT`, `DUPLICATE`, `PRODUCT_NOT_RECEIVED`, `UNRECOGNIZED`, `CREDIT_NOT_PROCESSED`) (`v1.2`). |
 | `risk_evaluation_latency_seconds` | `Timer` (Histograma) | — *(ou tags de outcome se configuradas)* | Latência da chamada Java → Python ao `risk-engine-ai` (publica `risk_evaluation_latency_seconds_bucket`, `risk_evaluation_latency_seconds_sum` e `risk_evaluation_latency_seconds_count`). |
 | `circuit_breaker_state` | `Gauge` | `name="riskEngine"` | Estado do Circuit Breaker Resilience4j: **`0` = `CLOSED`**, **`1` = `OPEN`**, **`2` = `HALF_OPEN`**, **`3` = `OTHER`** (`DISABLED` / `FORCED_OPEN` / `METRICS_ONLY`). |
 | `resilience4j_circuitbreaker_*` | Métricas nativas Resilience4j | `name="riskEngine"`, `state`, `kind` | Taxa de falhas, chamadas lentas, transições de estado e chamadas permitidas/recusadas nativas do `resilience4j-micrometer`. |
@@ -26,7 +27,8 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | Métrica | Tipo Prometheus | Labels / Tags | Semântica / Buckets |
 | :--- | :--- | :--- | :--- |
 | `risk_model_loaded` | `Gauge` | — | `1` quando o artefato `.joblib` (`IsolationForest` + `RandomForestClassifier`) está carregado e pronto; `0` caso contrário. |
-| `risk_evaluation_total` | `Counter` | `decision` | Total de avaliações executadas no endpoint `POST /v1/risk/evaluate` por desfecho (`APPROVE`, `REVIEW`, `BLOCK`). |
+| `risk_evaluation_total` | `Counter` | `decision` | Total de avaliações executadas no endpoint `POST /v1/risk/evaluate` (e por item no lote) por desfecho (`APPROVE`, `REVIEW`, `BLOCK`). |
+| `risk_batch_evaluation_total` | `Counter` | — | Total de requisições de avaliação em lote processadas em `POST /v1/risk/evaluate/batch` (`v1.2`). |
 | `risk_evaluation_latency_seconds` | `Histogram` | — | Tempo de inferência ML + regras determinísticas com buckets cumulativos oficiais: **`0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1.0`, `+Inf`** (além de `_sum` e `_count`). |
 
 ### 1.3 `webhook-dispatcher` (`http://localhost:8082/actuator/prometheus`)
@@ -35,7 +37,9 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | :--- | :--- | :--- | :--- |
 | `webhook_dlq_total` | `Counter` | `eventType` | Total de entregas que esgotaram os retries e estacionaram em `ledger.webhooks.dlq` por `eventType`. |
 | `webhook_deliveries_total` | `Counter` | `status`, `eventType` | Total de resultados de tentativa/entrega por estado (`DELIVERED`, `RETRYING`, `DLQ`) e `eventType`. |
-| `webhook_dlq_replays_total` | `Counter` | `status` | Total de replays manuais executados via `POST /api/v1/webhooks/dlq/{deliveryId}/replay` por resultado (`DELIVERED`, `DLQ`, etc.). |
+| `webhook_dlq_replays_total` | `Counter` | `status` | Total de replays manuais executados via `POST /api/v1/webhooks/dlq/{deliveryId}/replay` (e em lote via `/dlq/replay-batch`) por resultado (`DELIVERED`, `DLQ`, etc.). |
+| `webhook_secret_rotations_total` | `Counter` | — | Total de rotações administrativas de segredo HMAC executadas em `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` (`v1.2`). |
+| `webhook_endpoint_status_changes_total` | `Counter` | `status` | Total de alterações de lifecycle de endpoints em `PATCH /api/v1/webhooks/endpoints/{endpointId}/status` por status resultante (`ACTIVE`, `PAUSED`) (`v1.2`). |
 | `webhook_delivery_latency_seconds` | `Timer` (Histograma) | — | Latência das chamadas HTTP de disparo HMAC em Virtual Threads (publica `webhook_delivery_latency_seconds_bucket`, `webhook_delivery_latency_seconds_sum` e `webhook_delivery_latency_seconds_count`). |
 
 ---
@@ -66,13 +70,88 @@ min(risk_model_loaded)
 
 # 8. Vazão de payouts por método e status (req/min, v1.1)
 sum by (method, status) (rate(ledger_payouts_total[5m])) * 60
+
+# 9. Disputas/chargebacks por ação e motivo (última 1h, v1.2)
+sum by (action, reason) (increase(ledger_disputes_total[1h]))
+
+# 10. Avaliações em lote no risk-engine-ai (req/min, v1.2)
+rate(risk_batch_evaluation_total[5m]) * 60
+
+# 11. Rotações de segredo HMAC e mudanças de status de endpoints (últimas 24h, v1.2)
+sum(increase(webhook_secret_rotations_total[24h]))
+sum by (status) (increase(webhook_endpoint_status_changes_total[24h]))
 ```
 
 ---
 
-## 3. 🧯 Guia Prático de Troubleshooting & Operação
+## 3. 🔔 Regras de Alerta Prometheus (`infra/prometheus/alerts.yml`)
 
-### 3.1 Porta `5432` ocupada no host Windows ao subir o Docker Compose
+O contrato de observabilidade `v1.2.0` padroniza o grupo `ledgerpulse.operational.alerts` (a ser materializado pelo Chat 04 em `infra/prometheus/alerts.yml` e referenciado via `rule_files` em `infra/prometheus/prometheus.yml`):
+
+```yaml
+groups:
+  - name: ledgerpulse.operational.alerts
+    rules:
+      - alert: LedgerPulseTargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alvo {{ $labels.job }} indisponível"
+          description: "O scrape Prometheus para {{ $labels.job }} ({{ $labels.instance }}) está falhando há mais de 1 minuto."
+
+      - alert: RiskEngineCircuitBreakerOpen
+        expr: max(circuit_breaker_state{name="riskEngine"}) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Circuit Breaker riskEngine OPEN"
+          description: "O ledger-core-api abriu o circuito para o risk-engine-ai e está roteando pagamentos elegíveis para MANUAL_REVIEW."
+
+      - alert: RiskModelUnloaded
+        expr: min(risk_model_loaded) < 1
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Modelo ML não carregado no risk-engine-ai"
+          description: "A métrica risk_model_loaded está igual a 0; verificar artefato risk_model_v1.joblib e logs de startup."
+
+      - alert: HighRiskEvaluationLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(risk_evaluation_latency_seconds_bucket{job="ledger-core-api"}[5m]))) > 0.5
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latência p95 de avaliação antifraude acima de 500ms"
+          description: "O p95 de risk_evaluation_latency_seconds no ledger-core-api excedeu 0.5s nos últimos 5 minutos."
+
+      - alert: WebhookDlqSpike
+        expr: sum(increase(webhook_dlq_total[15m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Aumento de entregas estacionadas na DLQ de Webhooks"
+          description: "Mais de 5 entregas entraram em ledger.webhooks.dlq nos últimos 15 minutos; inspecionar console DLQ / POST /api/v1/webhooks/dlq/replay-batch."
+
+      - alert: HighDisputeOpenVolume
+        expr: sum(increase(ledger_disputes_total{action="opened"}[1h])) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Volume elevado de disputas/chargebacks abertas"
+          description: "Mais de 10 disputas foram abertas na última hora; revisar padrões antifraude e fila de chargebacks."
+```
+
+---
+
+## 4. 🧯 Guia Prático de Troubleshooting & Operação
+
+### 4.1 Porta `5432` ocupada no host Windows ao subir o Docker Compose
 - **Sintoma:** `docker compose up -d` falha no container `ledgerpulse-postgres` com erro de bind na porta `0.0.0.0:5432`.
 - **Causa:** Um serviço PostgreSQL local instalado no Windows já escuta na porta `5432`.
 - **Solução:**
@@ -80,20 +159,20 @@ sum by (method, status) (rate(ledger_payouts_total[5m])) * 60
   2. Pare o serviço PostgreSQL local do Windows antes de iniciar a stack.
   3. Ao conectar clientes externos no host (DBeaver/psql), use a porta configurada em `POSTGRES_PORT` (`5432` ou `5433`) no database `ledgerpulse` (schemas `ledger_core` e `webhooks`).
 
-### 3.2 Docker Desktop parado vs `LedgerCoreTestcontainersIT`
+### 4.2 Docker Desktop parado vs `LedgerCoreTestcontainersIT`
 - **Sintoma:** `mvn -B verify` no host Windows pula ou falha `LedgerCoreTestcontainersIT` com mensagem de daemon Docker indisponível (`//./pipe/dockerDesktopLinuxEngine`).
-- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V7` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
+- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V8` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
 - **Solução:** Inicie o **Docker Desktop** no Windows antes de rodar `mvn -B verify` localmente, ou valide a execução completa no GitHub Actions (`ubuntu-latest`).
 
-### 3.3 Pagamentos caindo em `MANUAL_REVIEW` com `RISK_ENGINE_UNAVAILABLE`
+### 4.3 Pagamentos caindo em `MANUAL_REVIEW` com `RISK_ENGINE_UNAVAILABLE`
 - **Sintoma:** `POST /api/v1/payments` retorna `201 Created` com `status = "MANUAL_REVIEW"`, `reasonCodes = ["RISK_ENGINE_UNAVAILABLE"]` e `circuit_breaker_state{name="riskEngine"} == 1` (`OPEN`).
 - **Causa:** O serviço `risk-engine-ai` (`:8001`) está parado, reiniciando ou excedendo o timeout Resilience4j de `1.5s`. Por design de segurança financeira, o pagamento **nunca é perdido nem aprovado às cegas**.
 - **Solução:**
-  1. Verifique `GET http://localhost:8001/health` (`modelLoaded: true`) ou `docker compose logs -f risk-engine-ai`.
+  1. Verifique `GET http://localhost:8001/health` (`modelLoaded: true`), `GET http://localhost:8001/v1/risk/rules` ou `docker compose logs -f risk-engine-ai`.
   2. Após restabelecer o `risk-engine-ai`, aguarde a janela `waitDurationInOpenState` para o Circuit Breaker transicionar `OPEN (1)` → `HALF_OPEN (2)` → `CLOSED (0)`.
   3. Os pagamentos retidos durante a janela de falha permanecem auditáveis em `GET /api/v1/risk/reviews` e podem ser aprovados/reprovados por `ANALYST`/`ADMIN` na **Central Antifraude** ou via `POST /api/v1/risk/reviews/{paymentId}/decision`.
 
-### 3.4 Webhooks acumulando na DLQ (`ledger.webhooks.dlq`) e Replay Manual
+### 4.4 Webhooks acumulando na DLQ (`ledger.webhooks.dlq`) e Replay Individual / em Lote
 - **Sintoma:** Entregas ficam com `status = "DLQ"` após 4 tentativas (inicial + `5s` → `30s` → `120s`) e `webhook_dlq_total` incrementa.
 - **Diagnóstico:**
   1. Inspecione o histórico de `attempts` em `GET /api/v1/webhooks/deliveries` ou no **Console de Webhooks & DLQ** do `web-console` (`lastHttpStatus`, `lastError`).
@@ -101,15 +180,15 @@ sum by (method, status) (rate(ledger_payouts_total[5m])) * 60
   3. Se estiver testando com o **Merchant Webhook Sink** local em `FAIL_500` ou `TIMEOUT`, consulte `GET /api/v1/sink/mode`.
 - **Recuperação:**
   1. Restaure o destino ou altere o Sink para `OK_200` via `PUT /api/v1/sink/mode` (`{ "mode": "OK_200" }`).
-  2. Execute o replay via UI (**Replay DLQ**) ou `POST /api/v1/webhooks/dlq/{deliveryId}/replay` (requer role `ADMIN` ou `ANALYST`).
+  2. Execute o replay individual via `POST /api/v1/webhooks/dlq/{deliveryId}/replay` ou em lote via `POST /api/v1/webhooks/dlq/replay-batch` (requer role `ADMIN` ou `ANALYST`).
   3. Confirme transição para `DELIVERED` e incremento em `webhook_dlq_replays_total{status="DELIVERED"}`.
 
-### 3.5 Stream Real-Time SSE (`GET /api/v1/stream/events`) com JWT
+### 4.5 Stream Real-Time SSE (`GET /api/v1/stream/events`) com JWT
 - **Sintoma:** Tentativa de conectar usando `new EventSource(...)` falha com `401 Unauthorized`.
 - **Causa:** A API `EventSource` nativa dos navegadores não permite enviar o header `Authorization: Bearer <jwt>`.
 - **Solução:** O `web-console` (e qualquer cliente) deve consumir `GET /api/v1/stream/events` via `fetch()` + `ReadableStream` com `Authorization: Bearer <jwt>` e `Accept: text/event-stream`. Em proxies reversos futuros, desabilitar buffering (`X-Accel-Buffering: no`) para não reter eventos `connected`, `heartbeat` e eventos de domínio.
 
-### 3.6 Clean Boot Completo (`down -v` + Rebuild) e Verificação de Saúde
+### 4.6 Clean Boot Completo (`down -v` + Rebuild) e Verificação de Saúde
 Quando precisar resetar completamente volumes de banco, Redis, RabbitMQ e métricas e subir os **9 containers** do zero:
 
 ```bash
@@ -126,3 +205,8 @@ docker compose ps
 5. `http://localhost:9090/targets` → targets `ledger-core-api`, `risk-engine-ai` e `webhook-dispatcher` como **`UP`**.
 6. `http://localhost:3000` → Grafana abre com datasource Prometheus conectado e dashboards provisionados sem clique manual.
 7. `http://localhost:5173` → `web-console` acessível (`admin@ledgerpulse.dev` / `LedgerPulse@2026`).
+
+### 4.7 Disputas, Rotação de Segredo HMAC e Avaliação em Lote (`v1.2`)
+- **Disputas (`POST /api/v1/disputes/{disputeId}/resolve`):** caso `outcome = "LOST"` com `applyDisputeFee = true` falhe com `400 validation-error`, verifique o saldo disponível da conta `MERCHANT` (deve ser `>= 1500` centavos para debitar `DISPUTE_FEE`).
+- **Rotação de Segredo HMAC (`POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret`):** o novo `signingSecret` (`whsec_<64 hex>`) só é exibido **uma única vez** na resposta da rotação (*one-time reveal*). Caso o operador perca o segredo, realize nova rotação com JWT `ADMIN` em vez de tentar recuperá-lo via `GET /api/v1/webhooks/endpoints` (que sempre mascara em `secretPreview`).
+- **Endpoint `PAUSED`:** caso webhooks de um merchant parem de ser entregues sem gerar DLQ, consulte `GET /api/v1/webhooks/endpoints` e valide `status == "ACTIVE"` (ajustável via `PATCH /api/v1/webhooks/endpoints/{endpointId}/status`).

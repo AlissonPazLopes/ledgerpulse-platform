@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Webhook Dispatcher API
-  version: "1.0.0"
+  version: "1.2.0"
   description: >
     Contrato REST v1 oficial do microsserviço `webhook-dispatcher` (Java 21 + Virtual Threads + Spring Boot 3.3+ + Spring AMQP).
-    Congelado para Semana 4 no fluxo Contract-First.
-    Segurança: segredos HMAC nunca são retornados em texto puro nas APIs REST (apenas `secretPreview`).
+    Congelado para Semana 4 (`v1.0`) e estendido na `v1.2` com lifecycle de endpoints (`ACTIVE`/`PAUSED`), rotação administrativa de segredo HMAC e replay DLQ em lote.
+    Segurança: `GET`/`POST /endpoints` nunca retornam segredo em texto puro (apenas `secretPreview`). Exceção explícita (`one-time reveal`): `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` exibe o `signingSecret` recém-gerado (`whsec_<64 hex>`) uma única vez na resposta da rotação.
 servers:
   - url: http://localhost:8082
     description: Ambiente Local (Docker Compose / Spring Boot)
@@ -13,9 +13,9 @@ tags:
   - name: Health
     description: Diagnóstico operacional e status de Virtual Threads
   - name: Webhook Endpoints
-    description: Cadastro e listagem de endpoints de destino por merchant
+    description: Cadastro, listagem, lifecycle (`ACTIVE`/`PAUSED`) e rotação de segredo HMAC de endpoints por merchant
   - name: Webhook Deliveries & DLQ
-    description: Auditoria de tentativas de entrega HMAC-SHA256 e replay manual da DLQ
+    description: Auditoria de tentativas de entrega HMAC-SHA256 e replay individual ou em lote da DLQ
   - name: Webhook Sink
     description: Simulador local Merchant Webhook Sink (OK_200, FAIL_500, TIMEOUT)
 paths:
@@ -94,6 +94,72 @@ paths:
                 $ref: "#/components/schemas/WebhookEndpointPageResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/webhooks/endpoints/{endpointId}/status:
+    patch:
+      tags:
+        - Webhook Endpoints
+      summary: Alterna status operacional de um endpoint entre ACTIVE e PAUSED (ADMIN, v1.2)
+      operationId: updateWebhookEndpointStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: endpointId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWebhookEndpointStatusRequest"
+      responses:
+        "200":
+          description: Status do endpoint atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpointResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/webhooks/endpoints/{endpointId}/rotate-secret:
+    post:
+      tags:
+        - Webhook Endpoints
+      summary: Rotaciona segredo HMAC-SHA256 com SecureRandom e retorna signingSecret em one-time reveal (ADMIN, v1.2)
+      operationId: rotateWebhookEndpointSecret
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: endpointId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Segredo HMAC rotacionado e revelado uma única vez (`one-time reveal`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotateWebhookSecretResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/webhooks/deliveries:
     get:
       tags:
@@ -168,6 +234,35 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/webhooks/dlq/replay-batch:
+    post:
+      tags:
+        - Webhook Deliveries & DLQ
+      summary: Executa replay em lote de entregas em estado DLQ (ADMIN/ANALYST, v1.2)
+      operationId: replayDlqBatch
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchDlqReplayRequest"
+      responses:
+        "200":
+          description: Resumo e resultados individuais do replay em lote executado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchDlqReplayResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/sink/mode:
     get:
       tags:
@@ -623,6 +718,97 @@ components:
           type:
             - string
             - "null"
+    UpdateWebhookEndpointStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/WebhookEndpointStatus"
+    RotateWebhookSecretResponse:
+      type: object
+      description: Resposta exclusiva da rotação administrativa (`one-time reveal` do novo signingSecret gerado via SecureRandom).
+      required:
+        - endpointId
+        - merchantId
+        - signingSecret
+        - secretPreview
+        - rotatedAt
+      properties:
+        endpointId:
+          type: string
+          format: uuid
+        merchantId:
+          type: string
+          format: uuid
+        signingSecret:
+          type: string
+          pattern: "^whsec_[a-f0-9]{64}$"
+          description: Novo segredo HMAC em texto puro exibido uma única vez (`one-time reveal`). Nunca exposto novamente em `GET`/`POST /endpoints`.
+          example: whsec_9f8e7d6c5b4a32109f8e7d6c5b4a32109f8e7d6c5b4a32109f8e7d6c5b4a3210
+        secretPreview:
+          type: string
+          example: whsec_****3210
+        rotatedAt:
+          type: string
+          format: date-time
+          example: "2026-11-30T10:45:00Z"
+    BatchDlqReplayRequest:
+      type: object
+      properties:
+        merchantId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        eventType:
+          type:
+            - string
+            - "null"
+          maxLength: 80
+          example: payment.settled
+        limit:
+          type:
+            - integer
+            - "null"
+          format: int32
+          minimum: 1
+          maximum: 100
+          default: 25
+    BatchDlqReplayResponse:
+      type: object
+      required:
+        - requestedLimit
+        - replayedCount
+        - deliveredCount
+        - failedCount
+        - results
+      properties:
+        requestedLimit:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          example: 25
+        replayedCount:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 3
+        deliveredCount:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 2
+        failedCount:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 1
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/DlqReplayResponse"
     SinkMode:
       type: string
       enum:
