@@ -1,6 +1,7 @@
 package dev.ledgerpulse.core.observability;
 
 import dev.ledgerpulse.core.dispute.domain.DisputeReasonCode;
+import dev.ledgerpulse.core.ledger.domain.AccountType;
 import dev.ledgerpulse.core.payment.domain.PaymentMethod;
 import dev.ledgerpulse.core.payment.domain.PaymentStatus;
 import dev.ledgerpulse.core.payment.domain.RiskDecision;
@@ -86,6 +87,24 @@ public class LedgerCoreMetrics {
                 .description("Total dispute lifecycle events processed by action and reason")
                 .tag("action", actionTag)
                 .tag("reason", reasonTag)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    public void recordTransferCompleted(AccountType sourceType, AccountType destinationType) {
+        String sourceTag = sourceType != null ? sourceType.name() : "UNKNOWN";
+        String destinationTag = destinationType != null ? destinationType.name() : "UNKNOWN";
+        Counter.builder("ledger_transfers_total")
+                .description("Total internal double-entry transfers completed by source and destination account type")
+                .tag("sourceType", sourceTag)
+                .tag("destinationType", destinationTag)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    public void recordMerchantApiKeyRotation() {
+        Counter.builder("ledger_merchant_api_key_rotations_total")
+                .description("Total administrative merchant API key rotations")
                 .register(meterRegistry)
                 .increment();
     }

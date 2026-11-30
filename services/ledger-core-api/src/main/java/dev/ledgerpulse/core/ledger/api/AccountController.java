@@ -6,7 +6,10 @@ import dev.ledgerpulse.core.web.PageResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,5 +56,15 @@ public class AccountController {
     @PreAuthorize("hasAnyRole('ADMIN', 'ANALYST', 'VIEWER')")
     public AccountResponse getAccountById(@PathVariable UUID id) {
         return accountService.getAccount(id);
+    }
+
+    @GetMapping("/{id}/statement.csv")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ANALYST', 'VIEWER')")
+    public ResponseEntity<String> exportAccountStatementCsv(@PathVariable UUID id) {
+        String csv = accountService.exportAccountStatementCsv(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"account-statement-" + id + ".csv\"")
+                .body(csv);
     }
 }
