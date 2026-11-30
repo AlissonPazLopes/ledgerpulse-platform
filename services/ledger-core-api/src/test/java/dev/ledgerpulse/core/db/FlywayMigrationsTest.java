@@ -28,13 +28,13 @@ class FlywayMigrationsTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void shouldApplyV1ThroughV7AndCreateAllCoreTablesAndPerformanceIndexes() {
+    void shouldApplyV1ThroughV8AndCreateAllCoreTablesAndPerformanceIndexes() {
         List<String> appliedVersions = Arrays.stream(flyway.info().applied())
                 .map(MigrationInfo::getVersion)
                 .map(Object::toString)
                 .toList();
 
-        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7");
+        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
 
         List<String> tables = jdbcTemplate.queryForList(
                 """
@@ -58,7 +58,8 @@ class FlywayMigrationsTest {
                 "risk_review_decisions",
                 "payment_refunds",
                 "reconciliation_reports",
-                "payouts"
+                "payouts",
+                "disputes"
         );
 
         List<String> indexes = jdbcTemplate.queryForList(
@@ -77,7 +78,9 @@ class FlywayMigrationsTest {
                 "idx_payment_refunds_payment_created",
                 "idx_reconciliation_reports_created",
                 "idx_payouts_merchant_created",
-                "idx_payouts_account_created"
+                "idx_payouts_account_created",
+                "idx_disputes_merchant_status_created",
+                "idx_disputes_payment_created"
         );
     }
 
@@ -102,6 +105,8 @@ class FlywayMigrationsTest {
         assertBigintColumn("payouts", "amount_cents");
         assertBigintColumn("payouts", "payout_fee_cents");
         assertBigintColumn("payouts", "net_payout_cents");
+        assertBigintColumn("disputes", "amount_cents");
+        assertBigintColumn("disputes", "dispute_fee_cents");
 
         Integer updatedAtInLedgerTx = jdbcTemplate.queryForObject(
                 """
@@ -159,6 +164,18 @@ class FlywayMigrationsTest {
                 payoutTxId,
                 UUID.randomUUID()
         );
+
+        for (String disputeRef : List.of("DISPUTE_HOLD", "DISPUTE_RELEASE", "DISPUTE_FEE")) {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO ledger_core.ledger_transactions (id, reference_type, reference_id, description, currency, correlation_id)
+                    VALUES (?, ?, ?, 'Schema check dispute', 'BRL', 'corr-schema-dispute-test')
+                    """,
+                    UUID.randomUUID(),
+                    disputeRef,
+                    UUID.randomUUID()
+            );
+        }
 
         assertThatThrownBy(() -> jdbcTemplate.update(
                 """
