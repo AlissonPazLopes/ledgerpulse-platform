@@ -50,10 +50,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/endpoints").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/webhooks/endpoints/*/status").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/endpoints/*/rotate-secret").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/endpoints/*/test-ping").hasAnyRole("ADMIN", "ANALYST")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/sink/mode").hasAnyRole("ADMIN", "ANALYST")
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/dlq/*/replay", "/api/v1/webhooks/dlq/replay-batch")
                         .hasAnyRole("ADMIN", "ANALYST")
-                        .requestMatchers(HttpMethod.GET, "/api/v1/webhooks/endpoints", "/api/v1/webhooks/deliveries", "/api/v1/sink/mode")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/webhooks/endpoints",
+                                "/api/v1/webhooks/deliveries",
+                                "/api/v1/webhooks/summary",
+                                "/api/v1/sink/mode"
+                        )
                         .authenticated()
                         .anyRequest().authenticated()
                 )

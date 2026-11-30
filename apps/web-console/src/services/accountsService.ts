@@ -1,4 +1,11 @@
-import { httpClient } from '../lib/httpClient';
+import { getStoredAccessToken } from '../lib/authStorage';
+import {
+  ApiError,
+  generateCorrelationId,
+  getServiceBaseUrl,
+  httpClient,
+  toApiErrorFromResponse,
+} from '../lib/httpClient';
 import type {
   Account,
   AccountType,
@@ -36,5 +43,68 @@ export const accountsService = {
 
   createAccount(payload: CreateAccountRequest): Promise<Account> {
     return httpClient.post<Account>('/api/v1/accounts', payload);
+  },
+
+  async downloadAccountStatementCsv(accountId: string): Promise<Blob> {
+    const encodedId = encodeURIComponent(accountId);
+    const path = `/api/v1/accounts/${encodedId}/statement.csv`;
+    const url = `${getServiceBaseUrl('core')}${path}`;
+    const correlationId = generateCorrelationId();
+    const token = getStoredAccessToken();
+    const filename = `account-statement-${accountId}.csv`;
+
+    const headers: Record<string, string> = {
+      Accept: 'text/csv, application/problem+json',
+      'X-Correlation-Id': correlationId,
+    };
+
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'GET',
+        headers,
+      });
+    } catch {
+      throw new ApiError({
+        type: 'https://ledgerpulse.dev/errors/network-error',
+        title: 'Service Unavailable',
+        status: 0,
+        detail:
+          'Não foi possível conectar ao ledger-core-api para baixar o extrato CSV da conta.',
+        instance: path,
+        correlationId,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (!response.ok) {
+      throw await toApiErrorFromResponse(response, path, correlationId);
+    }
+
+    const csvBlob = await response.blob();
+
+    if (
+      typeof document !== 'undefined' &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function'
+    ) {
+      const objectUrl = URL.createObjectURL(csvBlob);
+      try {
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+
+    return csvBlob;
   },
 };

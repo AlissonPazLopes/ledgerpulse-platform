@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   Activity,
   BookOpenCheck,
+  Building2,
   CreditCard,
   FileCheck2,
   Gavel,
@@ -46,6 +47,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Contas & Saldos',
     subtitle: 'Escrow, Fee & Splits',
     icon: Scale,
+  },
+  {
+    to: '/merchants',
+    label: 'Merchants & API Keys',
+    subtitle: 'Onboarding & Rotação',
+    icon: Building2,
   },
   {
     to: '/fraud-review',

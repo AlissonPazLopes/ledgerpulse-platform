@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Webhook Dispatcher API
-  version: "1.2.0"
+  version: "1.3.0"
   description: >
     Contrato REST v1 oficial do microsserviço `webhook-dispatcher` (Java 21 + Virtual Threads + Spring Boot 3.3+ + Spring AMQP).
-    Congelado para Semana 4 (`v1.0`) e estendido na `v1.2` com lifecycle de endpoints (`ACTIVE`/`PAUSED`), rotação administrativa de segredo HMAC e replay DLQ em lote.
+    Congelado para Semana 4 (`v1.0`), estendido na `v1.2` com lifecycle de endpoints (`ACTIVE`/`PAUSED`), rotação administrativa de segredo HMAC e replay DLQ em lote, e na `v1.3` com `test-ping` assinado HMAC e resumo operacional (`/webhooks/summary`).
     Segurança: `GET`/`POST /endpoints` nunca retornam segredo em texto puro (apenas `secretPreview`). Exceção explícita (`one-time reveal`): `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` exibe o `signingSecret` recém-gerado (`whsec_<64 hex>`) uma única vez na resposta da rotação.
 servers:
   - url: http://localhost:8082
@@ -160,6 +160,35 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/webhooks/endpoints/{endpointId}/test-ping:
+    post:
+      tags:
+        - Webhook Endpoints
+      summary: Envia HTTP POST sintético assinado HMAC (webhook.ping) sem gravar delivery/DLQ (ADMIN/ANALYST, v1.3)
+      operationId: testPingWebhookEndpoint
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: endpointId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Resultado imediato do disparo HMAC sintético em Virtual Thread
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookTestPingResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/webhooks/deliveries:
     get:
       tags:
@@ -263,6 +292,25 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/webhooks/summary:
+    get:
+      tags:
+        - Webhook Deliveries & DLQ
+      summary: Retorna contadores consolidados de endpoints, entregas por status e latência média (JWT, v1.3)
+      operationId: getWebhookSummary
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Resumo operacional de endpoints e entregas HMAC
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/v1/sink/mode:
     get:
       tags:
@@ -809,6 +857,107 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DlqReplayResponse"
+    WebhookTestPingResponse:
+      type: object
+      description: Resultado do disparo sintético HMAC (`webhook.ping`) sem persistência em `webhook_deliveries`/DLQ (`v1.3`).
+      required:
+        - endpointId
+        - targetUrl
+        - delivered
+        - latencyMs
+        - signatureHeader
+        - testedAt
+      properties:
+        endpointId:
+          type: string
+          format: uuid
+        targetUrl:
+          type: string
+          format: uri
+        delivered:
+          type: boolean
+          example: true
+        httpStatus:
+          type:
+            - integer
+            - "null"
+          format: int32
+          example: 200
+        latencyMs:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 14
+        signatureHeader:
+          type: string
+          example: "t=1764529200,v1=3b8f6e1c2a9d4e7f0123456789abcdef0123456789abcdef0123456789abcdef"
+        errorMessage:
+          type:
+            - string
+            - "null"
+        testedAt:
+          type: string
+          format: date-time
+          example: "2026-11-30T19:00:00Z"
+    WebhookSummaryResponse:
+      type: object
+      required:
+        - totalEndpoints
+        - activeEndpoints
+        - pausedEndpoints
+        - totalDeliveries
+        - deliveredCount
+        - pendingCount
+        - retryingCount
+        - dlqCount
+        - averageLatencyMs
+      properties:
+        totalEndpoints:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 3
+        activeEndpoints:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 2
+        pausedEndpoints:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 1
+        totalDeliveries:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 42
+        deliveredCount:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 38
+        pendingCount:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 0
+        retryingCount:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 1
+        dlqCount:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 3
+        averageLatencyMs:
+          type: number
+          format: double
+          minimum: 0
+          description: Latência média das entregas registradas em milissegundos (campo não monetário)
+          example: 16.4
     SinkMode:
       type: string
       enum:

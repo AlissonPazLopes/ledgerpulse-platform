@@ -1,6 +1,6 @@
 # 🗄️ 01 — Modelagem Conceitual de Dados v1 (`ledger_core`)
 
-> **Versão:** `v1.5-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes `v1.2` · Inclui Outbox V3, Risk Review V4, Refunds/Reconciliation V5, Indexes V6, Payouts V7 e Disputes V8)  
+> **Versão:** `v1.6-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes `v1.2` + Internal Transfers `v1.3` · Inclui Outbox V3, Risk Review V4, Refunds/Reconciliation V5, Indexes V6, Payouts V7, Disputes V8 e Internal Transfers V9)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Banco Alvo:** PostgreSQL 16 · Database `ledgerpulse` · Schema `ledger_core` (conforme decisão fechada em [STATUS.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/STATUS.md) e [01-create-schemas.sql](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/infra/postgres/init/01-create-schemas.sql))
 
@@ -133,6 +133,18 @@ erDiagram
         bigint version
         timestamp created_at
     }
+    INTERNAL_TRANSFERS {
+        uuid id PK
+        uuid source_account_id FK
+        uuid destination_account_id FK
+        uuid ledger_transaction_id FK
+        bigint amount_cents
+        varchar currency
+        uuid initiated_by FK
+        varchar idempotency_key
+        bigint version
+        timestamp created_at
+    }
 
     MERCHANTS ||--o{ ACCOUNTS : possui
     MERCHANTS ||--o{ PAYMENTS : origina
@@ -146,13 +158,17 @@ erDiagram
     PAYMENTS ||--o| RISK_REVIEW_DECISIONS : revisado_por
     USERS ||--o{ RISK_REVIEW_DECISIONS : decide
     USERS ||--o{ DISPUTES : resolve
+    USERS ||--o{ INTERNAL_TRANSFERS : inicia
     ACCOUNTS ||--o{ PAYMENT_SPLITS : recebe
     ACCOUNTS ||--o{ PAYOUTS : origina_saque
     ACCOUNTS ||--o{ DISPUTES : retem
+    ACCOUNTS ||--o{ INTERNAL_TRANSFERS : envia
+    ACCOUNTS ||--o{ INTERNAL_TRANSFERS : recebe_transf
     LEDGER_TRANSACTIONS ||--o| PAYMENTS : liquida
     LEDGER_TRANSACTIONS ||--o| PAYMENT_REFUNDS : compensa
     LEDGER_TRANSACTIONS ||--o| PAYOUTS : contabiliza
     LEDGER_TRANSACTIONS ||--o{ DISPUTES : movimenta_disputa
+    LEDGER_TRANSACTIONS ||--o| INTERNAL_TRANSFERS : registra_transferencia
     LEDGER_TRANSACTIONS ||--|{ LEDGER_ENTRIES : compoe
     ACCOUNTS ||--o{ LEDGER_ENTRIES : movimenta
 ```
@@ -234,7 +250,7 @@ Cabeçalho de uma movimentação contábil de partidas dobradas.
 | Coluna | Tipo SQL | Restrições / Default | Descrição |
 | :--- | :--- | :--- | :--- |
 | `id` | `UUID` | `PRIMARY KEY` | Identificador único da transação contábil. |
-| `reference_type` | `VARCHAR(40)` | `NOT NULL CHECK (reference_type IN ('PAYMENT_SETTLEMENT', 'PAYMENT_REFUND', 'MANUAL_ADJUSTMENT', 'MERCHANT_PAYOUT', 'DISPUTE_HOLD', 'DISPUTE_RELEASE', 'DISPUTE_FEE'))` | Origem da movimentação (`'MERCHANT_PAYOUT'` na `V7`; `'DISPUTE_HOLD'`, `'DISPUTE_RELEASE'` e `'DISPUTE_FEE'` na `V8`). |
+| `reference_type` | `VARCHAR(40)` | `NOT NULL CHECK (reference_type IN ('PAYMENT_SETTLEMENT', 'PAYMENT_REFUND', 'MANUAL_ADJUSTMENT', 'MERCHANT_PAYOUT', 'DISPUTE_HOLD', 'DISPUTE_RELEASE', 'DISPUTE_FEE', 'INTERNAL_TRANSFER'))` | Origem da movimentação (`'MERCHANT_PAYOUT'` na `V7`; `'DISPUTE_HOLD'`, `'DISPUTE_RELEASE'`, `'DISPUTE_FEE'` na `V8`; `'INTERNAL_TRANSFER'` na `V9`). |
 | `reference_id` | `UUID` | `NOT NULL` | ID da entidade de negócio associada (ex.: `payment.id`). |
 | `description` | `VARCHAR(255)` | `NOT NULL` | Descrição auditável do lançamento. |
 | `currency` | `VARCHAR(3)` | `NOT NULL DEFAULT 'BRL' CHECK (currency = 'BRL')` | Moeda ISO-4217. |
@@ -577,27 +593,103 @@ CREATE INDEX idx_disputes_payment_created
 
 ---
 
-## 10. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
+## 10. Migration `V9__create_internal_transfers.sql` (`v1.3` — Transferências Internas)
 
-Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente as mesmas migrations Flyway `V1` a `V8`** sem falhas de sintaxe:
+### 10.1 Atualização de Constraint em `ledger_core.ledger_transactions`
+A `V9` amplia a constraint `chk_ledger_tx_reference_type` de forma portátil (PostgreSQL 16 e H2 `2.2.224` `MODE=PostgreSQL`) adicionando `'INTERNAL_TRANSFER'`:
+
+```sql
+ALTER TABLE ledger_core.ledger_transactions
+    DROP CONSTRAINT chk_ledger_tx_reference_type;
+
+ALTER TABLE ledger_core.ledger_transactions
+    ADD CONSTRAINT chk_ledger_tx_reference_type
+    CHECK (reference_type IN (
+        'PAYMENT_SETTLEMENT',
+        'PAYMENT_REFUND',
+        'MANUAL_ADJUSTMENT',
+        'MERCHANT_PAYOUT',
+        'DISPUTE_HOLD',
+        'DISPUTE_RELEASE',
+        'DISPUTE_FEE',
+        'INTERNAL_TRANSFER'
+    ));
+```
+
+### 10.2 `ledger_core.internal_transfers` (Append-Only)
+Registra transferências internas em partidas dobradas (`INTERNAL_TRANSFER`: `DEBIT` conta origem `amount_cents` → `CREDIT` conta destino `amount_cents`), restritas a contas `ACTIVE` do tipo `MERCHANT` ou `RECIPIENT` (protegendo contas sistêmicas `ESCROW` e `PLATFORM_FEE`).
+
+```sql
+CREATE TABLE ledger_core.internal_transfers (
+    id                      UUID         PRIMARY KEY,
+    source_account_id       UUID         NOT NULL REFERENCES ledger_core.accounts(id),
+    destination_account_id  UUID         NOT NULL REFERENCES ledger_core.accounts(id),
+    ledger_transaction_id   UUID         NOT NULL REFERENCES ledger_core.ledger_transactions(id),
+    amount_cents            BIGINT       NOT NULL CHECK (amount_cents > 0),
+    currency                VARCHAR(3)   NOT NULL DEFAULT 'BRL' CHECK (currency = 'BRL'),
+    description             VARCHAR(255) NULL,
+    initiated_by            UUID         NOT NULL REFERENCES ledger_core.users(id),
+    idempotency_key         VARCHAR(128) NOT NULL,
+    correlation_id          VARCHAR(64)  NOT NULL,
+    version                 BIGINT       NOT NULL DEFAULT 0,
+    created_at              TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_internal_transfers_distinct_accounts CHECK (source_account_id <> destination_account_id),
+    CONSTRAINT uq_internal_transfers_scope_idempotency UNIQUE (source_account_id, idempotency_key)
+);
+
+CREATE INDEX idx_internal_transfers_source_created
+    ON ledger_core.internal_transfers (source_account_id, created_at DESC);
+
+CREATE INDEX idx_internal_transfers_dest_created
+    ON ledger_core.internal_transfers (destination_account_id, created_at DESC);
+```
+
+| Coluna | Tipo SQL | Restrições / Default | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | `PRIMARY KEY` | Identificador único da transferência interna. |
+| `source_account_id` | `UUID` | `NOT NULL REFERENCES ledger_core.accounts(id)` | Conta `ACTIVE` (`MERCHANT` ou `RECIPIENT`) debitada. |
+| `destination_account_id` | `UUID` | `NOT NULL REFERENCES ledger_core.accounts(id)` | Conta `ACTIVE` (`MERCHANT` ou `RECIPIENT`) creditada (`<> source_account_id`). |
+| `ledger_transaction_id` | `UUID` | `NOT NULL REFERENCES ledger_core.ledger_transactions(id)` | Transação contábil (`INTERNAL_TRANSFER`) no Ledger. |
+| `amount_cents` | `BIGINT` | `NOT NULL CHECK (amount_cents > 0)` | Valor transferido em centavos inteiros. |
+| `currency` | `VARCHAR(3)` | `NOT NULL DEFAULT 'BRL' CHECK (currency = 'BRL')` | Moeda ISO-4217. |
+| `description` | `VARCHAR(255)` | `NULL` | Descrição opcional da movimentação interna. |
+| `initiated_by` | `UUID` | `NOT NULL REFERENCES ledger_core.users(id)` | Operador (`ADMIN`/`ANALYST`) autenticado via JWT que iniciou a transferência. |
+| `idempotency_key` | `VARCHAR(128)` | `NOT NULL` | Chave enviada no header obrigatório `Idempotency-Key`. |
+| `correlation_id` | `VARCHAR(64)` | `NOT NULL` | `X-Correlation-Id` propagado. |
+| `version` | `BIGINT` | `NOT NULL DEFAULT 0` | Versão JPA (`@Version`) para integridade otimista. |
+| `created_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL DEFAULT CURRENT_TIMESTAMP` | Data/hora UTC de criação (**sem `updated_at`**). |
+
+**Constraints Única & Check:**
+- `CONSTRAINT chk_internal_transfers_distinct_accounts CHECK (source_account_id <> destination_account_id)`
+- `CONSTRAINT uq_internal_transfers_scope_idempotency UNIQUE (source_account_id, idempotency_key)`
+
+**Índices V9 (`internal_transfers`):**
+- `idx_internal_transfers_source_created` ON `ledger_core.internal_transfers (source_account_id, created_at DESC)`
+- `idx_internal_transfers_dest_created` ON `ledger_core.internal_transfers (destination_account_id, created_at DESC)`
+
+---
+
+## 11. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
+
+Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente as mesmas migrations Flyway `V1` a `V9`** sem falhas de sintaxe:
 
 1. **JDBC URL recomendada para `application-test.yml` (H2):**
    `jdbc:h2:mem:ledgerpulse_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS ledger_core`
-2. **Qualificação explícita de schema:** todas as tabelas e FKs nas migrations usam o prefixo `ledger_core.` (com `spring.flyway.schemas=ledger_core` e `spring.jpa.properties.hibernate.default_schema=ledger_core`). Não usar comandos exclusivos como `SET search_path` dentro de `V1`–`V8`.
+2. **Qualificação explícita de schema:** todas as tabelas e FKs nas migrations usam o prefixo `ledger_core.` (com `spring.flyway.schemas=ledger_core` e `spring.jpa.properties.hibernate.default_schema=ledger_core`). Não usar comandos exclusivos como `SET search_path` dentro de `V1`–`V9`.
 3. **Tipos de data e texto portáteis (Regra Obrigatória):**
    - Usar **sempre `TIMESTAMP WITH TIME ZONE`** e **nunca `TIMESTAMPTZ`** no DDL (garante compatibilidade estrita com H2 `2.2.224` `MODE=PostgreSQL` e PostgreSQL 16), sempre com `DEFAULT CURRENT_TIMESTAMP` (evitar `NOW()` ou casts `::jsonb`).
    - Usar `TEXT` para `reason_codes_json` (`V2`), `payload_json` (`V3`), `recipient_reversals_json` e `findings_json` (`V5`) em vez de `JSONB` (evita divergência de dialeto no H2).
    - Usar `VARCHAR(3)` em vez de `CHAR(3)` para `currency` (evita padding inconsistente entre JDBC drivers).
 4. **Geração de UUID na aplicação:** não utilizar `CREATE EXTENSION pgcrypto/uuid-ossp` nem `DEFAULT gen_random_uuid()` no DDL; todos os UUIDs são atribuídos no Java (`UUID.randomUUID()`).
-5. **Índices com ordenação:** índices simples e compostos (`ASC`/`DESC`) descritos em `V1`–`V8` funcionam tanto em PostgreSQL 16 quanto no H2 `2.2.224` em `MODE=PostgreSQL`.
+5. **Índices com ordenação:** índices simples e compostos (`ASC`/`DESC`) descritos em `V1`–`V9` funcionam tanto em PostgreSQL 16 quanto no H2 `2.2.224` em `MODE=PostgreSQL`.
 
 ---
 
-## 11. Semente Dev Local Padronizada (`dev` / `test`)
+## 12. Semente Dev Local Padronizada (`dev` / `test`)
 
-Para viabilizar imediatamente os testes da Semana 1 (Dias 05 e 07 — login JWT, verificação RBAC e autenticação `X-API-Key`), Semana 2 (Split, Ledger e Outbox), Semana 3 (Antifraude e Revisão Manual), Semana 5 (Estornos, Conciliação, Dashboard e Rate Limit), `v1.1` (Payouts) e `v1.2` (Disputes), o ambiente local e de teste deve provisionar os registros determinísticos abaixo **somente fora de produção** (via `ApplicationRunner` com `@Profile({"local", "dev", "test"})` ou pasta Flyway `classpath:db/seed` carregada apenas em `dev`/`test`, nunca hardcoded para produção):
+Para viabilizar imediatamente os testes da Semana 1 (Dias 05 e 07 — login JWT, verificação RBAC e autenticação `X-API-Key`), Semana 2 (Split, Ledger e Outbox), Semana 3 (Antifraude e Revisão Manual), Semana 5 (Estornos, Conciliação, Dashboard e Rate Limit), `v1.1` (Payouts), `v1.2` (Disputes) e `v1.3` (Internal Transfers & Admin Merchants), o ambiente local e de teste deve provisionar os registros determinísticos abaixo **somente fora de produção** (via `ApplicationRunner` com `@Profile({"local", "dev", "test"})` ou pasta Flyway `classpath:db/seed` carregada apenas em `dev`/`test`, nunca hardcoded para produção):
 
-### 11.1 Operadores Internos (`ledger_core.users`)
+### 12.1 Operadores Internos (`ledger_core.users`)
 Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada como hash **BCrypt**).
 
 | ID (`UUID`) | Nome | Email | Role |
@@ -606,7 +698,7 @@ Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada 
 | `11111111-1111-4111-8111-111111111112` | `LedgerPulse Analyst` | `analyst@ledgerpulse.dev` | `ANALYST` |
 | `11111111-1111-4111-8111-111111111113` | `LedgerPulse Viewer` | `viewer@ledgerpulse.dev` | `VIEWER` |
 
-### 11.2 Merchant Demo (`ledger_core.merchants`)
+### 12.2 Merchant Demo (`ledger_core.merchants`)
 - **ID:** `7b92c3e0-1f42-4876-a1e2-901283471234`
 - **Nome:** `Acme Fintech Store`
 - **`default_fee_bps`:** `250` (`2.50%`)
@@ -615,7 +707,7 @@ Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada 
 - **`api_key_hash` armazenado no banco (SHA-256 hex lowercase):**
   `c7c6a21450462cbc3ab9eba66cb46fc1fa55686c524415346dcc58b55d8ae319`
 
-### 11.3 Contas Iniciais Padrão (`ledger_core.accounts`)
+### 12.3 Contas Iniciais Padrão (`ledger_core.accounts`)
 | ID (`UUID`) | `merchant_id` | `account_type` | `holder_name` | Saldo Inicial |
 | :--- | :--- | :--- | :--- | :---: |
 | `00000000-0000-4000-8000-000000000001` | `NULL` | `ESCROW` | `LedgerPulse Clearing Escrow` | `0` |

@@ -9,6 +9,7 @@ import { ExecutiveDashboardPage } from './pages/ExecutiveDashboardPage';
 import { FraudReviewCenterPage } from './pages/FraudReviewCenterPage';
 import { LedgerAuditPage } from './pages/LedgerAuditPage';
 import { LoginPage } from './pages/LoginPage';
+import { MerchantsAdminPage } from './pages/MerchantsAdminPage';
 import { PaymentsExplorerPage } from './pages/PaymentsExplorerPage';
 import { ReconciliationPage } from './pages/ReconciliationPage';
 import { WebhooksConsolePage } from './pages/WebhooksConsolePage';
@@ -25,6 +26,7 @@ export function App() {
               <Route path="/" element={<ExecutiveDashboardPage />} />
               <Route path="/ledger" element={<LedgerAuditPage />} />
               <Route path="/accounts" element={<AccountsPage />} />
+              <Route path="/merchants" element={<MerchantsAdminPage />} />
               <Route path="/fraud-review" element={<FraudReviewCenterPage />} />
               <Route path="/webhooks" element={<WebhooksConsolePage />} />
               <Route path="/checkout-simulator" element={<CheckoutSimulatorPage />} />

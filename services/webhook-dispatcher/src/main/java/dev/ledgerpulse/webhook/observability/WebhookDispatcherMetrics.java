@@ -75,4 +75,13 @@ public class WebhookDispatcherMetrics {
                 .register(meterRegistry)
                 .increment();
     }
+
+    public void recordTestPing(boolean delivered) {
+        String outcome = delivered ? "success" : "failure";
+        Counter.builder("webhook_test_pings_total")
+                .description("Total synthetic HMAC webhook test-ping attempts by outcome")
+                .tag("outcome", outcome)
+                .register(meterRegistry)
+                .increment();
+    }
 }

@@ -1,12 +1,12 @@
-# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.2.0`)
+# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.3.0`)
 
-> **Versão:** `v1.2.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1` + Disputes, Risk Batch & Webhook Lifecycle `v1.2`)  
+> **Versão:** `v1.3.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1` + Disputes/Risk Batch/Webhook Lifecycle `v1.2` + Transfers/Merchants/Explain/Ping `v1.3`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Consumidores:** Chat 02 (instrumentação Micrometer/Prometheus nos 3 serviços) e Chat 04 (scrape `prometheus.yml`, `alerts.yml` e dashboards provisionados Grafana)
 
 ---
 
-## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.2.0`)
+## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.3.0`)
 
 Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenMetrics sem uso de ponto flutuante monetário (valores em contadores de evento, segundos de latência ou códigos de estado).
 
@@ -18,6 +18,8 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `ledger_refunds_total` | `Counter` | `status` | Total de estornos compensatórios concluídos (`PARTIALLY_REFUNDED`, `REFUNDED`). |
 | `ledger_payouts_total` | `Counter` | `method`, `status` | Total de payouts/saques processados por método (`PIX`, `BANK_TRANSFER`) e status (`SETTLED`) (`v1.1`). |
 | `ledger_disputes_total` | `Counter` | `action`, `reason` | Total de eventos de ciclo de vida de disputas/chargebacks (`action`: `opened`, `won`, `lost`; `reason`: `FRAUDULENT`, `DUPLICATE`, `PRODUCT_NOT_RECEIVED`, `UNRECOGNIZED`, `CREDIT_NOT_PROCESSED`) (`v1.2`). |
+| `ledger_transfers_total` | `Counter` | `sourceType`, `destinationType` | Total de transferências internas executadas (`INTERNAL_TRANSFER`) por tipo da conta origem e destino (`MERCHANT`, `RECIPIENT`) (`v1.3`). |
+| `ledger_merchant_api_key_rotations_total` | `Counter` | — | Total de rotações administrativas de `X-API-Key` executadas em `POST /api/v1/admin/merchants/{merchantId}/rotate-api-key` (`v1.3`). |
 | `risk_evaluation_latency_seconds` | `Timer` (Histograma) | — *(ou tags de outcome se configuradas)* | Latência da chamada Java → Python ao `risk-engine-ai` (publica `risk_evaluation_latency_seconds_bucket`, `risk_evaluation_latency_seconds_sum` e `risk_evaluation_latency_seconds_count`). |
 | `circuit_breaker_state` | `Gauge` | `name="riskEngine"` | Estado do Circuit Breaker Resilience4j: **`0` = `CLOSED`**, **`1` = `OPEN`**, **`2` = `HALF_OPEN`**, **`3` = `OTHER`** (`DISABLED` / `FORCED_OPEN` / `METRICS_ONLY`). |
 | `resilience4j_circuitbreaker_*` | Métricas nativas Resilience4j | `name="riskEngine"`, `state`, `kind` | Taxa de falhas, chamadas lentas, transições de estado e chamadas permitidas/recusadas nativas do `resilience4j-micrometer`. |
@@ -29,6 +31,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `risk_model_loaded` | `Gauge` | — | `1` quando o artefato `.joblib` (`IsolationForest` + `RandomForestClassifier`) está carregado e pronto; `0` caso contrário. |
 | `risk_evaluation_total` | `Counter` | `decision` | Total de avaliações executadas no endpoint `POST /v1/risk/evaluate` (e por item no lote) por desfecho (`APPROVE`, `REVIEW`, `BLOCK`). |
 | `risk_batch_evaluation_total` | `Counter` | — | Total de requisições de avaliação em lote processadas em `POST /v1/risk/evaluate/batch` (`v1.2`). |
+| `risk_explain_total` | `Counter` | — | Total de análises de explicabilidade executadas em `POST /v1/risk/explain` (`v1.3`). |
 | `risk_evaluation_latency_seconds` | `Histogram` | — | Tempo de inferência ML + regras determinísticas com buckets cumulativos oficiais: **`0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1.0`, `+Inf`** (além de `_sum` e `_count`). |
 
 ### 1.3 `webhook-dispatcher` (`http://localhost:8082/actuator/prometheus`)
@@ -40,6 +43,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `webhook_dlq_replays_total` | `Counter` | `status` | Total de replays manuais executados via `POST /api/v1/webhooks/dlq/{deliveryId}/replay` (e em lote via `/dlq/replay-batch`) por resultado (`DELIVERED`, `DLQ`, etc.). |
 | `webhook_secret_rotations_total` | `Counter` | — | Total de rotações administrativas de segredo HMAC executadas em `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` (`v1.2`). |
 | `webhook_endpoint_status_changes_total` | `Counter` | `status` | Total de alterações de lifecycle de endpoints em `PATCH /api/v1/webhooks/endpoints/{endpointId}/status` por status resultante (`ACTIVE`, `PAUSED`) (`v1.2`). |
+| `webhook_test_pings_total` | `Counter` | `outcome` | Total de pings sintéticos assinados via HMAC executados em `POST /api/v1/webhooks/endpoints/{endpointId}/test-ping` por resultado (`success`, `failure`) (`v1.3`). |
 | `webhook_delivery_latency_seconds` | `Timer` (Histograma) | — | Latência das chamadas HTTP de disparo HMAC em Virtual Threads (publica `webhook_delivery_latency_seconds_bucket`, `webhook_delivery_latency_seconds_sum` e `webhook_delivery_latency_seconds_count`). |
 
 ---
@@ -80,6 +84,16 @@ rate(risk_batch_evaluation_total[5m]) * 60
 # 11. Rotações de segredo HMAC e mudanças de status de endpoints (últimas 24h, v1.2)
 sum(increase(webhook_secret_rotations_total[24h]))
 sum by (status) (increase(webhook_endpoint_status_changes_total[24h]))
+
+# 12. Vazão de transferências internas por combinação de contas (req/min, v1.3)
+sum by (sourceType, destinationType) (rate(ledger_transfers_total[5m])) * 60
+
+# 13. Rotações de API Key de merchants e explicações de risco (última 1h, v1.3)
+sum(increase(ledger_merchant_api_key_rotations_total[1h]))
+sum(increase(risk_explain_total[1h]))
+
+# 14. Taxa de sucesso nos test-pings de webhook (última 1h, v1.3)
+sum by (outcome) (increase(webhook_test_pings_total[1h]))
 ```
 
 ---
@@ -161,7 +175,7 @@ groups:
 
 ### 4.2 Docker Desktop parado vs `LedgerCoreTestcontainersIT`
 - **Sintoma:** `mvn -B verify` no host Windows pula ou falha `LedgerCoreTestcontainersIT` com mensagem de daemon Docker indisponível (`//./pipe/dockerDesktopLinuxEngine`).
-- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V8` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
+- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V9` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
 - **Solução:** Inicie o **Docker Desktop** no Windows antes de rodar `mvn -B verify` localmente, ou valide a execução completa no GitHub Actions (`ubuntu-latest`).
 
 ### 4.3 Pagamentos caindo em `MANUAL_REVIEW` com `RISK_ENGINE_UNAVAILABLE`
@@ -210,3 +224,9 @@ docker compose ps
 - **Disputas (`POST /api/v1/disputes/{disputeId}/resolve`):** caso `outcome = "LOST"` com `applyDisputeFee = true` falhe com `400 validation-error`, verifique o saldo disponível da conta `MERCHANT` (deve ser `>= 1500` centavos para debitar `DISPUTE_FEE`).
 - **Rotação de Segredo HMAC (`POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret`):** o novo `signingSecret` (`whsec_<64 hex>`) só é exibido **uma única vez** na resposta da rotação (*one-time reveal*). Caso o operador perca o segredo, realize nova rotação com JWT `ADMIN` em vez de tentar recuperá-lo via `GET /api/v1/webhooks/endpoints` (que sempre mascara em `secretPreview`).
 - **Endpoint `PAUSED`:** caso webhooks de um merchant parem de ser entregues sem gerar DLQ, consulte `GET /api/v1/webhooks/endpoints` e valide `status == "ACTIVE"` (ajustável via `PATCH /api/v1/webhooks/endpoints/{endpointId}/status`).
+
+### 4.8 Transferências Internas, Admin Merchants, Explain Antifraude e Test Ping (`v1.3`)
+- **Transferência Interna rejeitada com `400 validation-error` (`POST /api/v1/transfers`):** verifique se `sourceAccountId != destinationAccountId`, se ambas possuem `status == "ACTIVE"` e `accountType IN ('MERCHANT', 'RECIPIENT')` (contas sistêmicas `ESCROW` e `PLATFORM_FEE` são protegidas contra movimentação via transferências) e se `sourceAccount.availableBalanceCents >= amountCents`.
+- **Rotação ou Criação de `X-API-Key` (`POST /api/v1/admin/merchants` e `/rotate-api-key`):** o segredo `lp_live_<48 hex>` só é exibido uma única vez (*one-time reveal*) no momento da criação ou rotação. `GET /api/v1/admin/merchants` exibe exclusivamente `apiKeyFingerprint` (8 primeiros hex do SHA-256 seguidos de `"..."`). Se o merchant perder a chave, execute nova rotação (`POST /api/v1/admin/merchants/{merchantId}/rotate-api-key` com JWT `ADMIN`), incrementando `ledger_merchant_api_key_rotations_total`.
+- **Test Ping sem persistir histórico (`POST /api/v1/webhooks/endpoints/{endpointId}/test-ping`):** o disparo HMAC `webhook.ping` ocorre em Virtual Thread e **não** grava linhas em `webhook_deliveries` nem envia mensagens para `ledger.webhooks.dlq` mesmo quando `delivered == false`; acompanhe o resultado via resposta JSON e métrica `webhook_test_pings_total{outcome="success"|"failure"}`.
+- **Auditoria do score antifraude (`POST /v1/risk/explain`):** para investigar por que um pagamento recebeu `REVIEW`/`BLOCK`, envie os atributos originais para `/v1/risk/explain` e compare `random_forest_points`, `isolation_forest_points` e `deterministic_rules_boost` contra `review_threshold` (`45`) e `block_threshold` (`75`).

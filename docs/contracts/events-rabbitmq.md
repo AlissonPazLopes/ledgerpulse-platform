@@ -1,6 +1,6 @@
 # 🐇 Contrato de Mensageria & Eventos RabbitMQ (`events-rabbitmq.md`)
 
-> **Versão do Contrato:** `v1.2-frozen` (inclui `payout.settled`, `dispute.opened` e `dispute.resolved`)  
+> **Versão do Contrato:** `v1.3-frozen` (inclui `payout.settled`, `dispute.opened`, `dispute.resolved` e `transfer.completed`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Garantia:** Transactional Outbox (*at-least-once* na publicação) + Idempotência por `eventId` no consumidor.
 
@@ -55,6 +55,7 @@ flowchart LR
 | `payout.settled` | `ledger-core-api` | Saque/payout (`MERCHANT_PAYOUT`) liquidado em conta `MERCHANT` ou `RECIPIENT` (`v1.1`). |
 | `dispute.opened` | `ledger-core-api` | Disputa/chargeback aberta com retenção (`DISPUTE_HOLD` `DEBIT MERCHANT` -> `CREDIT ESCROW`) (`v1.2`). |
 | `dispute.resolved` | `ledger-core-api` | Disputa resolvida como `WON` (`DISPUTE_RELEASE`) ou `LOST` (com eventual `DISPUTE_FEE` de `1500` centavos) (`v1.2`). |
+| `transfer.completed` | `ledger-core-api` | Transferência interna (`INTERNAL_TRANSFER`) liquidada entre contas `MERCHANT`/`RECIPIENT` (`v1.3`). |
 | `risk.feedback.recorded` | `ledger-core-api` | Analista concluiu revisão manual (útil para retreino futuro de ML). |
 
 ---
@@ -159,11 +160,35 @@ Todo evento gravado em `outbox_events` e enviado para `ledger.events` deve obede
 }
 ```
 
+### Exemplo de Envelope `transfer.completed` (`aggregateType: "TRANSFER"`, `v1.3`)
+
+```json
+{
+  "eventId": "7d6c5b4a-9012-4def-8123-223344556677",
+  "eventType": "transfer.completed",
+  "schemaVersion": "1.0",
+  "occurredAt": "2026-11-30T19:15:00Z",
+  "correlationId": "4f3c9f62-8b9a-4f3b-9d1a-0192837465ab",
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "payload": {
+    "transferId": "d1e2f3a4-7777-4888-8999-001122334455",
+    "sourceAccountId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+    "destinationAccountId": "22222222-2222-4222-8222-222222222222",
+    "sourceAccountType": "MERCHANT",
+    "destinationAccountType": "RECIPIENT",
+    "ledgerTransactionId": "e2f3a4b5-8888-4999-8000-112233445566",
+    "amountCents": 2500,
+    "currency": "BRL",
+    "initiatedBy": "11111111-1111-4111-8111-111111111111"
+  }
+}
+```
+
 ### Conexão Transactional Outbox (`ledger_core.outbox_events` → RabbitMQ)
 Conforme a modelagem `V3` em [01-modelo-dados-v1.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/architecture/01-modelo-dados-v1.md), todo evento é gravado em `ledger_core.outbox_events` na mesma `@Transactional` do domínio e publicado de forma assíncrona pelo `OutboxRelayWorker`:
 - **Mapeamento para o RabbitMQ:**
   - `outbox_events.id` → `eventId` no envelope JSON (e propriedade AMQP `messageId`).
-  - `outbox_events.event_type` → `routingKey` na exchange `ledger.events` (`payment.created`, `payment.settled`, `payment.declined`, `payment.manual_review_required`, `payment.refunded`, `payout.settled`, `dispute.opened`, `dispute.resolved`, `risk.feedback.recorded`).
+  - `outbox_events.event_type` → `routingKey` na exchange `ledger.events` (`payment.created`, `payment.settled`, `payment.declined`, `payment.manual_review_required`, `payment.refunded`, `payout.settled`, `dispute.opened`, `dispute.resolved`, `transfer.completed`, `risk.feedback.recorded`).
   - `outbox_events.payload_json` → corpo da mensagem AMQP (`application/json`), acompanhado do header `X-Correlation-Id` (originado de `outbox_events.correlation_id`).
 - **Política do `OutboxRelayWorker` (`@Scheduled`):**
   1. Busca registros com `status = 'PENDING'` ordenados por `created_at ASC`.

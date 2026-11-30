@@ -99,4 +99,25 @@ public class Merchant {
     public boolean isActive() {
         return status == MerchantStatus.ACTIVE;
     }
+
+    public void updateStatus(MerchantStatus newStatus) {
+        if (newStatus == null) {
+            throw new IllegalArgumentException("status do merchant não pode ser nulo");
+        }
+        this.status = newStatus;
+    }
+
+    public void rotateApiKeyHash(String newApiKeyHash) {
+        if (newApiKeyHash == null || newApiKeyHash.isBlank()) {
+            throw new IllegalArgumentException("apiKeyHash não pode ser vazio");
+        }
+        this.apiKeyHash = newApiKeyHash.trim();
+    }
+
+    public String getApiKeyFingerprint() {
+        if (this.apiKeyHash == null || this.apiKeyHash.length() < 8) {
+            return "...";
+        }
+        return this.apiKeyHash.substring(0, 8) + "...";
+    }
 }

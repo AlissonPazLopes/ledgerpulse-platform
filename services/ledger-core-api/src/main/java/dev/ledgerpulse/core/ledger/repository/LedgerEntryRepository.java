@@ -18,6 +18,8 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> 
 
     List<LedgerEntry> findByLedgerTransactionIdInOrderByDirectionDescCreatedAtAscIdAsc(Collection<UUID> ledgerTransactionIds);
 
+    List<LedgerEntry> findByAccountIdOrderByCreatedAtAscIdAsc(UUID accountId);
+
     @Query("""
             SELECT e.accountId, e.direction, COALESCE(SUM(e.amountCents), 0)
             FROM LedgerEntry e

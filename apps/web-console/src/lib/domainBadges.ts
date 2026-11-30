@@ -4,6 +4,7 @@ import type {
   DisputeStatus,
   EntryDirection,
   LedgerReferenceType,
+  MerchantStatus,
   PaymentStatus,
   WebhookDeliveryStatus,
   WebhookEndpointStatus,
@@ -76,6 +77,10 @@ export const LEDGER_REFERENCE_BADGE_MAP: Record<
   DISPUTE_FEE: {
     label: 'DISPUTE_FEE',
     badgeClass: 'border-amber-500/35 bg-amber-500/15 text-amber-300',
+  },
+  INTERNAL_TRANSFER: {
+    label: 'INTERNAL_TRANSFER',
+    badgeClass: 'border-cyan-500/35 bg-cyan-500/15 text-cyan-300',
   },
 };
 
@@ -181,6 +186,20 @@ export const DISPUTE_STATUS_BADGE_MAP: Record<
   },
   LOST: {
     label: 'LOST',
+    badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  },
+};
+
+export const MERCHANT_STATUS_BADGE_MAP: Record<
+  MerchantStatus,
+  { label: string; badgeClass: string }
+> = {
+  ACTIVE: {
+    label: 'ACTIVE',
+    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  SUSPENDED: {
+    label: 'SUSPENDED',
     badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
   },
 };

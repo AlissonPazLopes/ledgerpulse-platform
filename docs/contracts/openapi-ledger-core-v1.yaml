@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Core API
-  version: "1.2.0"
+  version: "1.3.0"
   description: >
     Contrato REST v1 oficial do microsserviço `ledger-core-api` (Java 21 + Spring Boot 3.3+).
-    Congelado para Semanas 1–6 (`v1.0`), Payouts (`v1.1`) e Disputes/Chargebacks (`v1.2`) no fluxo Contract-First.
+    Congelado para Semanas 1–6 (`v1.0`), Payouts (`v1.1`), Disputes/Chargebacks (`v1.2`), Transferências Internas, Extrato CSV por Conta e Gestão Administrativa de Merchants (`v1.3`) no fluxo Contract-First.
     Invariante monetário: todos os valores financeiros são representados em centavos inteiros (`int64`).
 servers:
   - url: http://localhost:8080
@@ -38,6 +38,10 @@ tags:
     description: Saques e liquidação bancária de contas merchant e recipient (v1.1)
   - name: Disputes
     description: Abertura, consulta e resolução de disputas/chargebacks com retenção ESCROW e tarifa opcional (v1.2)
+  - name: Transfers
+    description: Transferências internas idempotentes em partidas dobradas entre contas MERCHANT e RECIPIENT (v1.3)
+  - name: Admin Merchants
+    description: Gestão administrativa de merchants e rotação de X-API-Key com one-time reveal exclusiva para ADMIN (v1.3)
 paths:
   /api/v1/health:
     get:
@@ -131,6 +135,128 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/merchants:
+    get:
+      tags:
+        - Admin Merchants
+      summary: Lista merchants paginados com fingerprint mascarado da API Key (ADMIN exclusivo, v1.3)
+      operationId: listAdminMerchants
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/MerchantStatus"
+      responses:
+        "200":
+          description: Lista paginada de merchants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantAdminPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags:
+        - Admin Merchants
+      summary: Provisiona novo merchant, conta MERCHANT BRL padrão e gera X-API-Key com one-time reveal (ADMIN exclusivo, v1.3)
+      operationId: createAdminMerchant
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMerchantRequest"
+      responses:
+        "201":
+          description: Merchant e conta principal criados com API Key exibida uma única vez
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateMerchantResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/merchants/{merchantId}/status:
+    patch:
+      tags:
+        - Admin Merchants
+      summary: Alterna status do merchant entre ACTIVE e SUSPENDED (ADMIN exclusivo, v1.3)
+      operationId: updateAdminMerchantStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMerchantStatusRequest"
+      responses:
+        "200":
+          description: Status do merchant atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantAdminResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/merchants/{merchantId}/rotate-api-key:
+    post:
+      tags:
+        - Admin Merchants
+      summary: Rotaciona X-API-Key (lp_live_<48 hex>) com one-time reveal e incrementa métrica (ADMIN exclusivo, v1.3)
+      operationId: rotateAdminMerchantApiKey
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Nova API Key gerada e exibida uma única vez (`one-time reveal`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotateMerchantApiKeyResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/merchants/me:
     get:
       tags:
@@ -237,6 +363,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AccountResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/accounts/{id}/statement.csv:
+    get:
+      tags:
+        - Accounts
+      summary: Exporta extrato contábil completo da conta em CSV UTF-8 (v1.3)
+      operationId: exportAccountStatementCsv
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Extrato CSV append-only da conta (cabeçalho `entryId,transactionId,createdAt,referenceType,referenceId,direction,amountCents,balanceAfterCents,currency,description,correlationId`)
+          headers:
+            Content-Disposition:
+              description: Anexo CSV nomeado por conta
+              schema:
+                type: string
+                example: "attachment; filename=\"account-statement-7b92c3e0-1f42-4876-a1e2-901283471234.csv\""
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: "entryId,transactionId,createdAt,referenceType,referenceId,direction,amountCents,balanceAfterCents,currency,description,correlationId\n"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1020,6 +1180,104 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/v1/transfers:
+    post:
+      tags:
+        - Transfers
+      summary: Executa transferência interna idempotente em partidas dobradas (INTERNAL_TRANSFER) com Outbox e SSE (v1.3)
+      description: Exige JWT com role ADMIN ou ANALYST (`VIEWER` e `MERCHANT`/`X-API-Key` recebem `403 Forbidden`).
+      operationId: createInternalTransfer
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInternalTransferRequest"
+      responses:
+        "201":
+          description: Transferência interna liquidada no Ledger (ou replay idêntico cacheado)
+          headers:
+            X-Idempotent-Replay:
+              description: Presente com valor `true` quando retornado via cache de idempotência
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalTransferResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags:
+        - Transfers
+      summary: Lista transferências internas paginadas com filtro opcional por conta (v1.3)
+      operationId: listInternalTransfers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: accountId
+          in: query
+          required: false
+          description: Filtra transferências em que a conta participa como origem ou destino
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Lista paginada de transferências internas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalTransferPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/transfers/{transferId}:
+    get:
+      tags:
+        - Transfers
+      summary: Consulta detalhes de uma transferência interna por ID (v1.3)
+      operationId: getInternalTransferById
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: transferId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detalhes da transferência interna
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalTransferResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   securitySchemes:
     bearerAuth:
@@ -1374,6 +1632,7 @@ components:
         - DISPUTE_HOLD
         - DISPUTE_RELEASE
         - DISPUTE_FEE
+        - INTERNAL_TRANSFER
     EntryDirection:
       type: string
       enum:
@@ -1896,6 +2155,7 @@ components:
             - payout.settled
             - dispute.opened
             - dispute.resolved
+            - transfer.completed
             - risk.feedback.recorded
             - reconciliation.completed
         schemaVersion:
@@ -2515,6 +2775,277 @@ components:
         totalPages:
           type: integer
           format: int32
+    CreateInternalTransferRequest:
+      type: object
+      required:
+        - sourceAccountId
+        - destinationAccountId
+        - amountCents
+        - currency
+      properties:
+        sourceAccountId:
+          type: string
+          format: uuid
+        destinationAccountId:
+          type: string
+          format: uuid
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 2500
+        currency:
+          type: string
+          enum:
+            - BRL
+          example: BRL
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          example: Repasse interno operacional
+    InternalTransferResponse:
+      type: object
+      required:
+        - id
+        - sourceAccountId
+        - sourceAccountType
+        - sourceHolderName
+        - destinationAccountId
+        - destinationAccountType
+        - destinationHolderName
+        - ledgerTransactionId
+        - amountCents
+        - sourceBalanceAfterCents
+        - destinationBalanceAfterCents
+        - currency
+        - initiatedBy
+        - idempotencyKey
+        - correlationId
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceAccountId:
+          type: string
+          format: uuid
+        sourceAccountType:
+          $ref: "#/components/schemas/AccountType"
+        sourceHolderName:
+          type: string
+        destinationAccountId:
+          type: string
+          format: uuid
+        destinationAccountType:
+          $ref: "#/components/schemas/AccountType"
+        destinationHolderName:
+          type: string
+        ledgerTransactionId:
+          type: string
+          format: uuid
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        sourceBalanceAfterCents:
+          type: integer
+          format: int64
+        destinationBalanceAfterCents:
+          type: integer
+          format: int64
+        currency:
+          type: string
+          example: BRL
+        description:
+          type:
+            - string
+            - "null"
+        initiatedBy:
+          type: string
+          format: uuid
+        idempotencyKey:
+          type: string
+        correlationId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    InternalTransferPageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InternalTransferResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    MerchantAdminResponse:
+      type: object
+      required:
+        - id
+        - name
+        - defaultFeeBps
+        - status
+        - apiKeyFingerprint
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Acme Fintech Store
+        defaultFeeBps:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10000
+          example: 250
+        status:
+          $ref: "#/components/schemas/MerchantStatus"
+        apiKeyFingerprint:
+          type: string
+          description: Primeiros 8 caracteres hexadecimais do hash SHA-256 seguidos de reticências (sem nunca expor hash completo ou chave em texto puro)
+          example: "c7c6a214..."
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    MerchantAdminPageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MerchantAdminResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    CreateMerchantRequest:
+      type: object
+      required:
+        - name
+        - defaultFeeBps
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 160
+          example: Beta Marketplace Ltd
+        defaultFeeBps:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10000
+          example: 275
+    CreateMerchantResponse:
+      type: object
+      description: Resposta exclusiva da criação administrativa (`one-time reveal` da X-API-Key gerada via SecureRandom).
+      required:
+        - id
+        - name
+        - defaultFeeBps
+        - status
+        - primaryAccountId
+        - apiKey
+        - apiKeyFingerprint
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        defaultFeeBps:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 10000
+        status:
+          $ref: "#/components/schemas/MerchantStatus"
+        primaryAccountId:
+          type: string
+          format: uuid
+        apiKey:
+          type: string
+          pattern: "^lp_live_[a-f0-9]{48}$"
+          description: Chave API em texto puro exibida uma única vez (`one-time reveal`).
+          example: lp_live_0123456789abcdef0123456789abcdef0123456789abcdef
+        apiKeyFingerprint:
+          type: string
+          example: "4f8a91c2..."
+        createdAt:
+          type: string
+          format: date-time
+    UpdateMerchantStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/MerchantStatus"
+    RotateMerchantApiKeyResponse:
+      type: object
+      description: Resposta exclusiva da rotação administrativa (`one-time reveal` da nova X-API-Key gerada via SecureRandom).
+      required:
+        - merchantId
+        - name
+        - apiKey
+        - apiKeyFingerprint
+        - rotatedAt
+      properties:
+        merchantId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        apiKey:
+          type: string
+          pattern: "^lp_live_[a-f0-9]{48}$"
+          description: Nova chave API em texto puro exibida uma única vez (`one-time reveal`).
+          example: lp_live_fedcba9876543210fedcba9876543210fedcba9876543210
+        apiKeyFingerprint:
+          type: string
+          example: "9a1b2c3d..."
+        rotatedAt:
+          type: string
+          format: date-time
     ValidationFieldError:
       type: object
       required:

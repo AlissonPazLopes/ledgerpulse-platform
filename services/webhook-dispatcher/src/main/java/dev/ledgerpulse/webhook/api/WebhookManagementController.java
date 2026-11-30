@@ -3,7 +3,9 @@ package dev.ledgerpulse.webhook.api;
 import dev.ledgerpulse.webhook.domain.WebhookDeliveryStatus;
 import dev.ledgerpulse.webhook.domain.WebhookEndpointStatus;
 import dev.ledgerpulse.webhook.service.WebhookManagementService;
+import dev.ledgerpulse.webhook.web.CorrelationIdFilter;
 import dev.ledgerpulse.webhook.web.PageResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -65,6 +67,21 @@ public class WebhookManagementController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RotateWebhookSecretResponse> rotateEndpointSecret(@PathVariable UUID endpointId) {
         return ResponseEntity.ok(managementService.rotateEndpointSecret(endpointId));
+    }
+
+    @PostMapping("/endpoints/{endpointId}/test-ping")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ANALYST')")
+    public ResponseEntity<WebhookTestPingResponse> testPingEndpoint(
+            @PathVariable UUID endpointId,
+            HttpServletRequest httpRequest
+    ) {
+        String correlationId = CorrelationIdFilter.resolveCorrelationId(httpRequest);
+        return ResponseEntity.ok(managementService.testPingEndpoint(endpointId, correlationId));
+    }
+
+    @GetMapping("/summary")
+    public ResponseEntity<WebhookSummaryResponse> getSummary() {
+        return ResponseEntity.ok(managementService.getSummary());
     }
 
     @GetMapping("/deliveries")

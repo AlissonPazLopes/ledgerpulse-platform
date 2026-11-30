@@ -1,4 +1,4 @@
-# 💳 LedgerPulse Platform (`v1.2.0`)
+# 💳 LedgerPulse Platform (`v1.3.0`)
 
 [![LedgerPulse CI](https://img.shields.io/badge/CI-LedgerPulse_CI_(5_Jobs)-2ea44f?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![Java 21](https://img.shields.io/badge/Java-21_LTS-ED8B00?logo=openjdk&logoColor=white)](services/ledger-core-api/pom.xml)
@@ -6,18 +6,18 @@
 [![React 18 + TS](https://img.shields.io/badge/React-18_%2B_TypeScript-61DAFB?logo=react&logoColor=111)](apps/web-console/package.json)
 [![Docker Compose](https://img.shields.io/badge/Docker_Compose-9_Containers-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-> **Plataforma Fintech B2B Distribuída & Full-Stack** — Double-Entry Ledger imutável, Split de Marketplace, Payouts (`PIX` / `BANK_TRANSFER`) e Disputes/Chargebacks (`V8`) em centavos inteiros, Antifraude híbrido com IA (Java + Python/Scikit-Learn + Resilience4j + Batch Scoring & Rule Catalog), Transactional Outbox, Webhooks HMAC-SHA256 com Virtual Threads, rotação *one-time reveal* & Replay DLQ em lote no RabbitMQ, Dashboard Real-Time via SSE e Observabilidade SLO com Prometheus (`alerts.yml`) + Grafana.
+> **Plataforma Fintech B2B Distribuída & Full-Stack** — Double-Entry Ledger imutável, Split de Marketplace, Payouts (`PIX` / `BANK_TRANSFER`), Disputes/Chargebacks (`V8`) e Transferências Internas (`V9`) em centavos inteiros, Extrato CSV por Conta, Gestão Administrativa de Merchants & Rotação de `X-API-Key`, Antifraude híbrido com IA + Explicabilidade (`POST /v1/risk/explain`), Transactional Outbox, Webhooks HMAC-SHA256 com Virtual Threads, Test Ping & Summary, Dashboard Real-Time via SSE e Observabilidade SLO com Prometheus (`alerts.yml`) + **16 painéis Grafana**.
 
 ---
 
 ## 🎯 Diferenciais de Engenharia
 
-- **Double-Entry Ledger Imutável (Partidas Dobradas):** Todo pagamento, estorno (`REFUND` / `PARTIALLY_REFUNDED`), **payout (`POST/GET /api/v1/payouts` via `PIX` ou `BANK_TRANSFER`)** e **disputa/chargeback (`POST /api/v1/disputes` e `/resolve`, migration `V8`, `DISPUTE_HOLD` / `DISPUTE_FEE`)** gera lançamentos append-only garantindo $\sum \text{Débitos} = \sum \text{Créditos}$, sem `UPDATE` ou `DELETE` em `ledger_entries`.
-- **Zero Ponto Flutuante Monetário:** Todos os valores monetários trafegam e persistem estritamente em centavos inteiros (`BIGINT` no PostgreSQL, `long` em Java, `int` em Python, `number` inteiro em TypeScript).
+- **Double-Entry Ledger Imutável (Partidas Dobradas):** Todo pagamento, estorno (`REFUND` / `PARTIALLY_REFUNDED`), payout (`POST/GET /api/v1/payouts`), disputa/chargeback (`V8`, `POST /api/v1/disputes` e `/resolve`) e **transferência interna entre contas (`V9`, `POST/GET /api/v1/transfers`, `INTERNAL_TRANSFER`)** gera lançamentos append-only garantindo $\sum \text{Débitos} = \sum \text{Créditos}$, sem `UPDATE` ou `DELETE` em `ledger_entries`, com **extrato contábil CSV por conta (`GET /api/v1/accounts/{id}/statement.csv`)**.
+- **Zero Ponto Flutuante Monetário & Governança de Merchants:** Todos os valores trafegam em centavos inteiros (`BIGINT`/`long`/`int`), com **gestão administrativa de merchants e rotação de `X-API-Key` (`POST/GET/PATCH /api/v1/admin/merchants`, `/rotate-api-key`)** auditável no Console Web (`/merchants`).
 - **Concorrência & Idempotência Distribuída:** Saldos protegidos por `@Version` (*Optimistic Locking* retornando `HTTP 409` em corrida) e `Idempotency-Key` com lock distribuído no Redis + hash SHA-256 canônico (`X-Idempotent-Replay: true`).
-- **Antifraude Poliglota com Resiliência (`Resilience4j`):** `ledger-core-api` (Java 21) consulta `risk-engine-ai` (Python FastAPI + `IsolationForest` + `RandomForestClassifier` + regras determinísticas) protegido por Timeout, Retry e Circuit Breaker com fallback seguro para `MANUAL_REVIEW` (`RISK_ENGINE_UNAVAILABLE`), além de **Batch Scoring (`POST /v1/risk/evaluate/batch`)** e **Rule Catalog (`GET /v1/risk/rules`)** (`v1.2`).
-- **Transactional Outbox + Webhooks HMAC-SHA256 + DLQ:** Eventos persistidos na mesma transação SQL do Ledger antes de serem publicados no RabbitMQ (`ledger.events`). O `webhook-dispatcher` (Java 21 Virtual Threads) assina payloads (`X-LedgerPulse-Signature: t=...,v1=...`), executa retries com TTL exponencial (`5s → 30s → 120s`), suporta **lifecycle `ACTIVE`/`PAUSED`**, **rotação de segredo HMAC com *one-time reveal*** (`/rotate-secret`), isola falhas em `ledger.webhooks.dlq` e permite **replay individual ou em lote (`/dlq/replay-batch`)**.
-- **Tempo Real & Observabilidade SLO Zero-Click:** Stream SSE via `fetch()` + `ReadableStream` autenticado com JWT, **Central de Disputas (`/disputes`)** e **Pagamentos & Estornos (`/payments`)** no Console Web, conciliação contábil `@Scheduled` + CSV, Rate Limiting Token Bucket em Redis (`HTTP 429`), **alertas operacionais/SLO (`infra/prometheus/alerts.yml`)** e dashboards Grafana pré-provisionados consumindo Prometheus.
+- **Antifraude Poliglota com Resiliência (`Resilience4j`):** `ledger-core-api` (Java 21) consulta `risk-engine-ai` (Python FastAPI + `IsolationForest` + `RandomForestClassifier` + regras determinísticas) protegido por Timeout, Retry e Circuit Breaker com fallback seguro para `MANUAL_REVIEW` (`RISK_ENGINE_UNAVAILABLE`), além de **Batch Scoring (`POST /v1/risk/evaluate/batch`)**, **Rule Catalog (`GET /v1/risk/rules`)** e **Explicabilidade detalhada (`POST /v1/risk/explain`)** (`v1.3`).
+- **Transactional Outbox + Webhooks HMAC-SHA256 + DLQ:** Eventos persistidos na mesma transação SQL do Ledger antes de serem publicados no RabbitMQ (`ledger.events`). O `webhook-dispatcher` (Java 21 Virtual Threads) assina payloads (`X-LedgerPulse-Signature: t=...,v1=...`), executa retries com TTL exponencial (`5s → 30s → 120s`), suporta lifecycle `ACTIVE`/`PAUSED`, rotação de segredo HMAC com *one-time reveal* (`/rotate-secret`), **Test Ping sintético (`POST /api/v1/webhooks/endpoints/{endpointId}/test-ping`)**, **Summary consolidado (`GET /api/v1/webhooks/summary`)** e replay DLQ individual ou em lote (`/dlq/replay-batch`).
+- **Tempo Real & Observabilidade SLO Zero-Click:** Stream SSE via `fetch()` + `ReadableStream` autenticado com JWT, **Central de Disputas (`/disputes`)**, **Pagamentos & Estornos (`/payments`)** e **Merchants (`/merchants`)** no Console Web, conciliação contábil `@Scheduled` + CSV, Rate Limiting Token Bucket em Redis (`HTTP 429`), **alertas operacionais/SLO (`infra/prometheus/alerts.yml`)** e **16 painéis Grafana** pré-provisionados consumindo Prometheus.
 
 ---
 
@@ -49,15 +49,15 @@ flowchart LR
 
 | Serviço / Container | Caminho / Imagem | Stack Principal | Porta Host → Container | Health / Acesso | Responsabilidade |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| **`ledger-core-api`** | `services/ledger-core-api` | Java 21, Spring Boot 3.3+, Security JWT/API Key, JPA/Flyway, Resilience4j, Micrometer | `8080` → `8080` | `http://localhost:8080/api/v1/health` | Contas, Ledger Partidas Dobradas, Pagamentos, Split, Estornos, **Payouts (`PIX`/`BANK_TRANSFER`)**, **Disputes/Chargebacks (`V8`)**, Outbox, Conciliação e SSE. |
-| **`risk-engine-ai`** | `services/risk-engine-ai` | Python 3.12 (`3.13` local), FastAPI, Pydantic v2, Scikit-Learn, Ruff, Pytest | `8001` → `8001` | `http://localhost:8001/health` | Inferência antifraude ML (`IsolationForest` + `RandomForest`), regras determinísticas, **Batch Scoring (`/v1/risk/evaluate/batch`)** e **Rule Catalog (`/v1/risk/rules`)**. |
-| **`webhook-dispatcher`** | `services/webhook-dispatcher` | Java 21 (Virtual Threads), Spring AMQP, HMAC-SHA256, Flyway, Micrometer | `8082` → `8082` | `http://localhost:8082/api/v1/health` | Consumo RabbitMQ, assinatura HMAC-SHA256, retries exponenciais, DLQ, **lifecycle `ACTIVE`/`PAUSED`**, **rotação HMAC** e **replay em lote**. |
-| **`web-console`** | `apps/web-console` | React 18, TypeScript strict, Vite, Tailwind CSS, Recharts, Vitest + RTL | `5173` → `80` | `http://localhost:5173` | Dashboard SSE, **Pagamentos & Estornos (`/payments`)**, **Central de Disputas (`/disputes`)**, Auditoria do Ledger, Revisão Antifraude, Console DLQ, Conciliação e Simulador Checkout. |
+| **`ledger-core-api`** | `services/ledger-core-api` | Java 21, Spring Boot 3.3+, Security JWT/API Key, JPA/Flyway, Resilience4j, Micrometer | `8080` → `8080` | `http://localhost:8080/api/v1/health` | Contas (+ extrato CSV), Ledger Partidas Dobradas, Pagamentos, Split, Estornos, Payouts (`PIX`/`BANK_TRANSFER`), Disputes (`V8`), **Transferências Internas (`V9`)**, **Admin Merchants (`/api/v1/admin/merchants`)**, Outbox, Conciliação e SSE. |
+| **`risk-engine-ai`** | `services/risk-engine-ai` | Python 3.12 (`3.13` local), FastAPI, Pydantic v2, Scikit-Learn, Ruff, Pytest | `8001` → `8001` | `http://localhost:8001/health` | Inferência antifraude ML (`IsolationForest` + `RandomForest`), regras determinísticas, Batch Scoring (`/v1/risk/evaluate/batch`), Rule Catalog (`/v1/risk/rules`) e **Explain (`/v1/risk/explain`)**. |
+| **`webhook-dispatcher`** | `services/webhook-dispatcher` | Java 21 (Virtual Threads), Spring AMQP, HMAC-SHA256, Flyway, Micrometer | `8082` → `8082` | `http://localhost:8082/api/v1/health` | Consumo RabbitMQ, assinatura HMAC-SHA256, retries exponenciais, DLQ, lifecycle `ACTIVE`/`PAUSED`, rotação HMAC, **Test Ping (`test-ping`)**, **Summary (`/summary`)** e replay em lote. |
+| **`web-console`** | `apps/web-console` | React 18, TypeScript strict, Vite, Tailwind CSS, Recharts, Vitest + RTL | `5173` → `80` | `http://localhost:5173` | Dashboard SSE, Pagamentos & Estornos (`/payments`), Central de Disputas (`/disputes`), **Merchants & API Keys (`/merchants`)**, Auditoria do Ledger, Revisão Antifraude, Console DLQ, Conciliação e Simulador Checkout. |
 | **`postgres`** | `postgres:16-alpine` | PostgreSQL 16 (database `ledgerpulse`, schemas `ledger_core` & `webhooks`) | `5432` → `5432` | `pg_isready` (`infra/postgres/init/`) | Persistência transacional append-only do Ledger, Outbox e entregas Webhook. |
 | **`redis`** | `redis:7-alpine` | Redis 7 (AOF ativo) | `6379` → `6379` | `redis-cli ping` | Lock/cache de `Idempotency-Key` e Rate Limiting Token Bucket. |
 | **`rabbitmq`** | `rabbitmq:3-management-alpine` | RabbitMQ 3 + Management UI (`ledger.events`, `ledger.retry.*`, `ledger.webhooks.dlq`) | `5672` / `15672` | `http://localhost:15672` | Backbone assíncrono de eventos com filas de retry TTL e DLQ. |
 | **`prometheus`** | `prom/prometheus:v2.55.1` | Scrape de métricas (`10s`) + alertas SLO (`infra/prometheus/prometheus.yml`, `alerts.yml`) | `9090` → `9090` | `http://localhost:9090/targets` | Coleta de séries temporais e avaliação de alertas operacionais (`ledgerpulse.operational.alerts`). |
-| **`grafana`** | `grafana/grafana:11.3.0` | Dashboards & datasource Prometheus provisionados automaticamente | `3000` → `3000` | `http://localhost:3000` | Visualização zero-click de throughput, latência p95, Circuit Breaker e DLQ. |
+| **`grafana`** | `grafana/grafana:11.3.0` | Dashboards & datasource Prometheus provisionados automaticamente | `3000` → `3000` | `http://localhost:3000` | Visualização zero-click (**16 painéis**: throughput, latência p95, Circuit Breaker, DLQ, Disputas, Transferências, Risk Explain e Test Pings). |
 
 ---
 
@@ -80,13 +80,19 @@ docker compose ps
 Atalhos disponíveis no [Makefile](Makefile) (`make help`):
 
 ```bash
-make validate    # Valida sintaxe e interpolação do docker-compose.yml
-make up          # Sobe a stack em background
-make clean-boot  # Executa down -v e sobe do zero com --build
-make health      # Tabela compacta com status de saúde dos containers
-make e2e         # Executa fluxo E2E completo (Pagamento -> Ledger -> DLQ -> Replay)
-make chaos       # Executa suite Load & Chaos (50 threads idempotentes, failover, DLQ, métricas)
-make audit       # Executa validações offline (Compose, self-tests E2E/Chaos e JSON Grafana)
+make validate        # Valida sintaxe e interpolação do docker-compose.yml
+make up              # Sobe a stack em background
+make clean-boot      # Executa down -v e sobe do zero com --build
+make health          # Tabela compacta com status de saúde dos containers
+make e2e             # Executa fluxo E2E completo (Pagamento -> Ledger -> DLQ -> Replay)
+make chaos           # Executa suite Load & Chaos (50 threads idempotentes, failover, DLQ, métricas)
+make audit           # Executa validações offline (Compose, self-tests E2E/Chaos e JSON Grafana)
+make verify-core     # Executa mvn -B verify no ledger-core-api
+make verify-webhooks # Executa mvn -B test no webhook-dispatcher
+make verify-risk     # Executa ruff check . e pytest -v no risk-engine-ai
+make verify-web      # Executa tsc --noEmit, npm test e npm run build no web-console
+make verify-infra    # Executa todas as checagens offline de infra/scripts/JSONs
+make verify-all      # Executa todas as verificações locais/CI em sequência
 ```
 
 ### 🌐 URLs Locais & Credenciais Dev
@@ -123,9 +129,9 @@ Todas as suítes rodam automaticamente no pipeline [LedgerPulse CI](.github/work
 | **ADR-001** | Monorepo Poliglota (Java 21 + Python FastAPI + React/TS) e RabbitMQ | [ADR-001](docs/architecture/adr/ADR-001-monorepo-poliglota-e-rabbitmq.md) |
 | **ADR-002** | Double-Entry Ledger Imutável, Precisão em Centavos (`BIGINT`) e Transactional Outbox | [ADR-002](docs/architecture/adr/ADR-002-double-entry-ledger-e-outbox.md) |
 | **00 · Visão Arquitetural** | Componentes, sequência completa, máquina de estados `PaymentStatus` e pilares de resiliência | [00-visao-arquitetural.md](docs/architecture/00-visao-arquitetural.md) |
-| **01 · Modelo de Dados Core** | Modelagem SQL & Migrations Flyway `V1`–`V8` (`ledger_core`, incluindo `payouts` `V7` e `disputes` `V8`) | [01-modelo-dados-v1.md](docs/architecture/01-modelo-dados-v1.md) |
+| **01 · Modelo de Dados Core** | Modelagem SQL & Migrations Flyway `V1`–`V9` (`ledger_core`, incluindo `payouts` `V7`, `disputes` `V8` e `internal_transfers` `V9`) | [01-modelo-dados-v1.md](docs/architecture/01-modelo-dados-v1.md) |
 | **02 · Modelo de Dados Webhooks** | Modelagem SQL & Migration `V1` (`webhooks`: endpoints, deliveries e attempts) | [02-modelo-dados-webhooks-v1.md](docs/architecture/02-modelo-dados-webhooks-v1.md) |
-| **03 · Métricas, Alertas & Troubleshooting** | Catálogo oficial de métricas Prometheus `v1.2.0`, regras `alerts.yml`, queries PromQL e runbooks operacionais | [03-troubleshooting-e-operacao.md](docs/architecture/03-troubleshooting-e-operacao.md) |
+| **03 · Métricas, Alertas & Troubleshooting** | Catálogo oficial de métricas Prometheus `v1.3.0`, regras `alerts.yml`, queries PromQL e runbooks operacionais | [03-troubleshooting-e-operacao.md](docs/architecture/03-troubleshooting-e-operacao.md) |
 
 ---
 
@@ -149,6 +155,7 @@ Todas as suítes rodam automaticamente no pipeline [LedgerPulse CI](.github/work
 | **Dashboard Executivo Real-Time (SSE)** | `http://localhost:5173/` | `<!-- ![Dashboard Executivo Real-Time](docs/assets/web-dashboard-sse.png) -->` *(Capturar KPIs, gráficos Recharts e feed SSE ao vivo)* |
 | **Pagamentos & Estornos (`v1.1`)** | `http://localhost:5173/payments` | `<!-- ![Pagamentos e Estornos](docs/assets/web-payments-refunds.png) -->` *(Capturar listagem de pagamentos e modal de estorno total/parcial)* |
 | **Central de Disputas (`v1.2`)** | `http://localhost:5173/disputes` | `<!-- ![Central de Disputas](docs/assets/web-disputes-center.png) -->` *(Capturar abertura/resolução `WON`/`LOST` de chargebacks)* |
+| **Merchants & API Keys (`v1.3`)** | `http://localhost:5173/merchants` | `<!-- ![Merchants e API Keys](docs/assets/web-merchants-admin.png) -->` *(Capturar gestão de merchants, status e rotação `X-API-Key`)* |
 | **Auditoria Double-Entry Ledger** | `http://localhost:5173/ledger` | `<!-- ![Auditoria Double-Entry Ledger](docs/assets/web-ledger-audit.png) -->` *(Capturar drawer exibindo lançamentos DEBIT/CREDIT balanceados)* |
 | **Central Antifraude & Revisão Manual** | `http://localhost:5173/fraud-review` | `<!-- ![Central Antifraude](docs/assets/web-fraud-review.png) -->` *(Capturar medidor de risco ML e chips de reasonCodes)* |
 | **Console Webhooks & Replay DLQ** | `http://localhost:5173/webhooks` | `<!-- ![Console Webhooks e DLQ](docs/assets/web-webhooks-dlq.png) -->` *(Capturar histórico HMAC-SHA256, modo Sink e replay DLQ)* |

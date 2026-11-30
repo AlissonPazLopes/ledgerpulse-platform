@@ -21,6 +21,8 @@ vi.mock('../services/webhooksService', () => ({
     replayDlqBatch: vi.fn(),
     getSinkMode: vi.fn(),
     updateSinkMode: vi.fn(),
+    testPingEndpoint: vi.fn(),
+    getWebhookSummary: vi.fn(),
   },
 }));
 
@@ -102,6 +104,18 @@ describe('WebhooksConsolePage', () => {
       size: 20,
       totalElements: 1,
       totalPages: 1,
+    });
+
+    vi.mocked(webhooksService.getWebhookSummary).mockResolvedValue({
+      totalEndpoints: 3,
+      activeEndpoints: 2,
+      pausedEndpoints: 1,
+      totalDeliveries: 42,
+      deliveredCount: 38,
+      pendingCount: 0,
+      retryingCount: 1,
+      dlqCount: 3,
+      averageLatencyMs: 16.4,
     });
   });
 
@@ -237,5 +251,38 @@ describe('WebhooksConsolePage', () => {
     expect(
       await screen.findByText(/replayedCount: 3 · deliveredCount: 2 · failedCount: 1/i),
     ).toBeInTheDocument();
+  });
+
+  it('displays operational KPI summary strip and executes Test Ping on endpoint', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(webhooksService.testPingEndpoint).mockResolvedValue({
+      endpointId: SAMPLE_ENDPOINT.id,
+      targetUrl: SAMPLE_ENDPOINT.targetUrl,
+      delivered: true,
+      httpStatus: 200,
+      latencyMs: 14,
+      signatureHeader: 't=1764529200,v1=3b8f6e1c2a9d4e7f',
+      errorMessage: null,
+      testedAt: '2026-11-30T19:00:00Z',
+    });
+
+    render(<WebhooksConsolePage />);
+
+    // Summary KPI strip values
+    expect(await screen.findByText('42')).toBeInTheDocument();
+    expect(screen.getByText('38')).toBeInTheDocument();
+    expect(screen.getByText('2 ativos')).toBeInTheDocument();
+    expect(screen.getByText('1 pausados')).toBeInTheDocument();
+    expect(screen.getByText('16.4 ms')).toBeInTheDocument();
+
+    // Trigger Test Ping
+    await user.click(screen.getByRole('button', { name: /Testar Ping/i }));
+    await waitFor(() => {
+      expect(webhooksService.testPingEndpoint).toHaveBeenCalledWith(SAMPLE_ENDPOINT.id);
+    });
+
+    expect(await screen.findByText(/Ping entregue · HTTP 200/i)).toBeInTheDocument();
+    expect(screen.getByText('14 ms')).toBeInTheDocument();
   });
 });
