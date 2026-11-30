@@ -89,3 +89,35 @@ class RiskEvaluateResponse(BaseModel):
     decision: RiskDecisionCode
     reason_codes: list[ReasonCode]
     model_version: str
+
+
+class RiskRuleDefinition(BaseModel):
+    code: ReasonCode
+    description: str
+    score_boost: Annotated[int, Field(ge=1, le=100)]
+    conditions: Annotated[list[str], Field(min_length=1)]
+
+
+class RiskRulesCatalogResponse(BaseModel):
+    model_version: str
+    algorithm: str
+    review_threshold: Annotated[int, Field(ge=0, le=100)]
+    block_threshold: Annotated[int, Field(ge=0, le=100)]
+    rules: list[RiskRuleDefinition]
+
+
+class RiskBatchEvaluateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[RiskEvaluateRequest], Field(min_length=1, max_length=50)]
+
+
+class RiskBatchEvaluateResponse(BaseModel):
+    total: Annotated[int, Field(ge=1, le=50)]
+    approve_count: Annotated[int, Field(ge=0)]
+    review_count: Annotated[int, Field(ge=0)]
+    block_count: Annotated[int, Field(ge=0)]
+    avg_risk_score: Annotated[float, Field(ge=0.0, le=100.0)]
+    max_risk_score: Annotated[int, Field(ge=0, le=100)]
+    model_version: str
+    results: list[RiskEvaluateResponse]
