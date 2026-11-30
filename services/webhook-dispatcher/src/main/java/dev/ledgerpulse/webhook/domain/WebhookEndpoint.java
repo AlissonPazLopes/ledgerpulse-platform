@@ -94,6 +94,20 @@ public class WebhookEndpoint {
         return "****";
     }
 
+    public void updateStatus(WebhookEndpointStatus newStatus) {
+        if (newStatus == null) {
+            throw new IllegalArgumentException("status não pode ser nulo");
+        }
+        this.status = newStatus;
+    }
+
+    public void rotateSigningSecret(String newSigningSecret) {
+        if (newSigningSecret == null || newSigningSecret.isBlank()) {
+            throw new IllegalArgumentException("signingSecret não pode ser vazio");
+        }
+        this.signingSecret = newSigningSecret.trim();
+    }
+
     public UUID getId() {
         return id;
     }
