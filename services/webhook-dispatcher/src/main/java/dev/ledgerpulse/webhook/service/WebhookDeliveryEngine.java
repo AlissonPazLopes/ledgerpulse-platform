@@ -2,6 +2,7 @@ package dev.ledgerpulse.webhook.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.ledgerpulse.webhook.api.WebhookTestPingResponse;
 import dev.ledgerpulse.webhook.domain.WebhookDelivery;
 import dev.ledgerpulse.webhook.domain.WebhookDeliveryAttempt;
 import dev.ledgerpulse.webhook.domain.WebhookDeliveryStatus;
@@ -32,7 +33,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -268,6 +271,61 @@ public class WebhookDeliveryEngine {
         });
     }
 
+    /**
+     * Dispatches a synthetic HMAC-signed webhook.ping event on a Virtual Thread without
+     * persisting any delivery, attempt, or DLQ records.
+     */
+    public WebhookTestPingResponse executeTestPing(WebhookEndpoint endpoint, String correlationId) {
+        String effectiveCorrelationId = StringUtils.hasText(correlationId)
+                ? correlationId.trim()
+                : UUID.randomUUID().toString();
+        UUID pingEventId = UUID.randomUUID();
+        Instant occurredAt = Instant.now();
+
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put("eventId", pingEventId);
+        envelope.put("eventType", "webhook.ping");
+        envelope.put("schemaVersion", "1.0");
+        envelope.put("occurredAt", occurredAt);
+        envelope.put("correlationId", effectiveCorrelationId);
+        envelope.put("merchantId", endpoint.getMerchantId());
+        envelope.put("payload", Map.of(
+                "endpointId", endpoint.getId(),
+                "ping", true,
+                "message", "LedgerPulse synthetic HMAC webhook test-ping"
+        ));
+
+        String payloadJson;
+        try {
+            payloadJson = objectMapper.writeValueAsString(envelope);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize webhook.ping envelope", ex);
+        }
+
+        HttpExecutionResult httpResult = CompletableFuture.supplyAsync(
+                () -> executeSignedHttpPost(
+                        endpoint.getTargetUrl(),
+                        endpoint.getSigningSecret(),
+                        pingEventId,
+                        effectiveCorrelationId,
+                        payloadJson
+                ),
+                virtualThreadExecutor
+        ).join();
+
+        boolean delivered = WebhookDelivery.isSuccessStatus(httpResult.httpStatus());
+        return new WebhookTestPingResponse(
+                endpoint.getId(),
+                endpoint.getTargetUrl(),
+                delivered,
+                httpResult.httpStatus(),
+                httpResult.latencyMs(),
+                httpResult.signatureHeader(),
+                httpResult.errorMessage(),
+                httpResult.attemptedAt()
+        );
+    }
+
     private List<PreparedDelivery> prepareDeliveries(
             WebhookEventMessage event,
             String payloadJson,
@@ -345,11 +403,27 @@ public class WebhookDeliveryEngine {
     }
 
     private HttpExecutionResult performHttpCall(PreparedDelivery work) {
+        return executeSignedHttpPost(
+                work.targetUrl(),
+                work.signingSecret(),
+                work.eventId(),
+                work.correlationId(),
+                work.payloadJson()
+        );
+    }
+
+    private HttpExecutionResult executeSignedHttpPost(
+            String targetUrl,
+            String signingSecret,
+            UUID eventId,
+            String correlationId,
+            String payloadJson
+    ) {
         boolean onVirtualThread = Thread.currentThread().isVirtual();
         Instant attemptedAt = Instant.now();
         String signatureHeader = hmacSignatureService.sign(
-                work.signingSecret(),
-                work.payloadJson(),
+                signingSecret,
+                payloadJson,
                 attemptedAt.getEpochSecond()
         );
 
@@ -357,13 +431,13 @@ public class WebhookDeliveryEngine {
         Timer.Sample latencySample = metrics.startDeliveryTimer();
         try {
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(work.targetUrl()))
+                    .uri(URI.create(targetUrl))
                     .timeout(Duration.ofMillis(readTimeoutMs))
                     .header("Content-Type", "application/json")
                     .header("X-LedgerPulse-Signature", signatureHeader)
-                    .header("X-LedgerPulse-Event-Id", work.eventId().toString())
-                    .header("X-Correlation-Id", work.correlationId())
-                    .POST(HttpRequest.BodyPublishers.ofString(work.payloadJson(), StandardCharsets.UTF_8))
+                    .header("X-LedgerPulse-Event-Id", eventId.toString())
+                    .header("X-Correlation-Id", correlationId)
+                    .POST(HttpRequest.BodyPublishers.ofString(payloadJson, StandardCharsets.UTF_8))
                     .build();
 
             HttpResponse<Void> response = httpClient.send(request, HttpResponse.BodyHandlers.discarding());

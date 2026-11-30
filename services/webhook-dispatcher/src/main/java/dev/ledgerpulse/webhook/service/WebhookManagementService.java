@@ -9,6 +9,8 @@ import dev.ledgerpulse.webhook.api.UpdateWebhookEndpointStatusRequest;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryAttemptResponse;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryResponse;
 import dev.ledgerpulse.webhook.api.WebhookEndpointResponse;
+import dev.ledgerpulse.webhook.api.WebhookSummaryResponse;
+import dev.ledgerpulse.webhook.api.WebhookTestPingResponse;
 import dev.ledgerpulse.webhook.domain.WebhookDelivery;
 import dev.ledgerpulse.webhook.domain.WebhookDeliveryAttempt;
 import dev.ledgerpulse.webhook.domain.WebhookDeliveryStatus;
@@ -123,6 +125,43 @@ public class WebhookManagementService {
                 newSigningSecret,
                 saved.getMaskedSecretPreview(),
                 rotatedAt
+        );
+    }
+
+    public WebhookTestPingResponse testPingEndpoint(UUID endpointId, String correlationId) {
+        WebhookEndpoint endpoint = endpointRepository.findById(endpointId)
+                .orElseThrow(() -> new ResourceNotFoundException("Endpoint webhook não encontrado: " + endpointId));
+
+        WebhookTestPingResponse pingResult = deliveryEngine.executeTestPing(endpoint, correlationId);
+        metrics.recordTestPing(pingResult.delivered());
+        return pingResult;
+    }
+
+    @Transactional(readOnly = true)
+    public WebhookSummaryResponse getSummary() {
+        long totalEndpoints = endpointRepository.count();
+        long activeEndpoints = endpointRepository.countByStatus(WebhookEndpointStatus.ACTIVE);
+        long pausedEndpoints = endpointRepository.countByStatus(WebhookEndpointStatus.PAUSED);
+
+        long totalDeliveries = deliveryRepository.count();
+        long deliveredCount = deliveryRepository.countByStatus(WebhookDeliveryStatus.DELIVERED);
+        long pendingCount = deliveryRepository.countByStatus(WebhookDeliveryStatus.PENDING);
+        long retryingCount = deliveryRepository.countByStatus(WebhookDeliveryStatus.RETRYING);
+        long dlqCount = deliveryRepository.countByStatus(WebhookDeliveryStatus.DLQ);
+
+        Double avg = deliveryRepository.findAverageLatencyMs();
+        double averageLatencyMs = avg != null ? Math.round(avg * 100.0) / 100.0 : 0.0;
+
+        return new WebhookSummaryResponse(
+                totalEndpoints,
+                activeEndpoints,
+                pausedEndpoints,
+                totalDeliveries,
+                deliveredCount,
+                pendingCount,
+                retryingCount,
+                dlqCount,
+                averageLatencyMs
         );
     }
 

@@ -11,4 +11,6 @@ import java.util.UUID;
 public interface WebhookEndpointRepository extends JpaRepository<WebhookEndpoint, UUID>, JpaSpecificationExecutor<WebhookEndpoint> {
 
     List<WebhookEndpoint> findByMerchantIdAndStatus(UUID merchantId, WebhookEndpointStatus status);
+
+    long countByStatus(WebhookEndpointStatus status);
 }
