@@ -37,6 +37,22 @@ jobs:
           python3 -c "import json; json.load(open('infra/grafana/dashboards/ledgerpulse-overview.json', encoding='utf-8'))"
           python3 -c "import json; json.load(open('docs/contracts/ledgerpulse.postman_collection.json', encoding='utf-8'))"
 
+      - name: Validate Prometheus config and alert rules YAML
+        run: |
+          ruby -ryaml -e '
+            prom = YAML.load_file("infra/prometheus/prometheus.yml")
+            abort("Missing rule_files in prometheus.yml") unless prom.is_a?(Hash) && prom["rule_files"].is_a?(Array) && prom["rule_files"].include?("/etc/prometheus/alerts.yml")
+            abort("Missing scrape_configs in prometheus.yml") unless prom["scrape_configs"].is_a?(Array) && !prom["scrape_configs"].empty?
+            alerts = YAML.load_file("infra/prometheus/alerts.yml")
+            groups = alerts.is_a?(Hash) ? alerts["groups"] : nil
+            abort("Missing groups in alerts.yml") unless groups.is_a?(Array) && !groups.empty?
+            groups.each do |g|
+              abort("Group missing rules in alerts.yml") unless g["rules"].is_a?(Array) && !g["rules"].empty?
+            end
+            rule_count = groups.sum { |g| g["rules"].size }
+            puts "PROMETHEUS_YAML_OK groups=#{groups.size} rules=#{rule_count}"
+          '
+
   ledger-core-api:
     name: Build & Test ledger-core-api (Java 21)
     runs-on: ubuntu-latest
