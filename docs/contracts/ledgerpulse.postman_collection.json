@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "a7f3c9d0-1b2c-4d3e-9f4a-202611250001",
-    "name": "LedgerPulse Platform API v1.3.0",
-    "description": "Coleção oficial v1.3.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1, Disputes/Webhook Lifecycle/Risk Batch v1.2, Transfers Internos/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary v1.3 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
+    "name": "LedgerPulse Platform API v1.4.0",
+    "description": "Coleção oficial v1.4.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1, Disputes/Webhook Lifecycle/Risk Batch v1.2, Transfers Internos/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary v1.3, Audit Logs/Account Status/Outbox Ops/Risk Threshold Simulation/Webhook CSV Export & Endpoint Stats v1.4 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -88,6 +88,11 @@
     },
     {
       "key": "merchantAdminId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "outboxEventId",
       "value": "",
       "type": "string"
     }
@@ -381,6 +386,43 @@
                 "accounts",
                 "{{recipientAccountId}}",
                 "statement.csv"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH Update Account Status (ADMIN, v1.4)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"BLOCKED\",\n  \"reason\": \"Revisao preventiva de compliance\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/accounts/{{recipientAccountId}}/status",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "accounts",
+                "{{recipientAccountId}}",
+                "status"
               ]
             }
           }
@@ -1078,6 +1120,37 @@
           }
         },
         {
+          "name": "POST Simulate Risk Thresholds (snake_case, v1.4)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"review_threshold\": 35,\n  \"block_threshold\": 65,\n  \"items\": [\n    {\n      \"payment_id\": \"e1d2c3b4-5a6b-4c7d-8e9f-001122334455\",\n      \"merchant_id\": \"{{merchantId}}\",\n      \"payer_id\": \"payer-98765\",\n      \"amount_cents\": 15000,\n      \"payment_method\": \"CARD\",\n      \"ip_country\": \"BR\",\n      \"velocity_1h\": 1,\n      \"hour_of_day\": 14,\n      \"account_age_days\": 180\n    },\n    {\n      \"payment_id\": \"f2e3d4c5-6b7c-4d8e-9f0a-112233445566\",\n      \"merchant_id\": \"{{merchantId}}\",\n      \"payer_id\": \"payer-risk-02\",\n      \"amount_cents\": 65000,\n      \"payment_method\": \"CARD\",\n      \"ip_country\": \"BR\",\n      \"velocity_1h\": 2,\n      \"hour_of_day\": 3,\n      \"account_age_days\": 45\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{riskUrl}}/v1/risk/simulate-thresholds",
+              "host": [
+                "{{riskUrl}}"
+              ],
+              "path": [
+                "v1",
+                "risk",
+                "simulate-thresholds"
+              ]
+            }
+          }
+        },
+        {
           "name": "GET Risk Engine Metrics",
           "request": {
             "method": "GET",
@@ -1349,6 +1422,65 @@
                 "v1",
                 "webhooks",
                 "summary"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Webhook Endpoint Stats (v1.4)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/endpoints/{{endpointId}}/stats",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "endpoints",
+                "{{endpointId}}",
+                "stats"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Export Webhook Deliveries CSV (v1.4)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/deliveries/export.csv",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "deliveries",
+                "export.csv"
               ]
             }
           }
@@ -2279,6 +2411,228 @@
                 "merchants",
                 "{{merchantAdminId}}",
                 "rotate-api-key"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 · Admin Audit Logs (ADMIN/ANALYST, v1.4)",
+      "item": [
+        {
+          "name": "GET List Operator Audit Logs (v1.4)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/audit-logs?page=0&size=20",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "audit-logs"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Export Operator Audit Logs CSV (v1.4)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/audit-logs/export.csv",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "audit-logs",
+                "export.csv"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 · Admin Outbox Ops & Replay (v1.4)",
+      "item": [
+        {
+          "name": "GET Outbox Summary (ADMIN/ANALYST, v1.4)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/outbox/summary",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "outbox",
+                "summary"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET List Outbox Events (ADMIN/ANALYST, v1.4)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.items && json.items.length > 0) {",
+                  "        var failedItem = json.items.find(function (item) { return item.status === 'FAILED'; });",
+                  "        pm.collectionVariables.set('outboxEventId', (failedItem || json.items[0]).id);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/outbox/events?page=0&size=20",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "outbox",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Requeue Single Outbox Event (ADMIN, v1.4)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/outbox/events/{{outboxEventId}}/requeue",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "outbox",
+                "events",
+                "{{outboxEventId}}",
+                "requeue"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Requeue Failed Outbox Events Batch (ADMIN, v1.4)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/outbox/requeue-failed",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "outbox",
+                "requeue-failed"
               ]
             }
           }

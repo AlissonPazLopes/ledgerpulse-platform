@@ -1,6 +1,6 @@
 # 🗄️ 01 — Modelagem Conceitual de Dados v1 (`ledger_core`)
 
-> **Versão:** `v1.6-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes `v1.2` + Internal Transfers `v1.3` · Inclui Outbox V3, Risk Review V4, Refunds/Reconciliation V5, Indexes V6, Payouts V7, Disputes V8 e Internal Transfers V9)  
+> **Versão:** `v1.7-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes `v1.2` + Internal Transfers `v1.3` + Operator Audit Logs `v1.4` · Inclui Outbox V3, Risk Review V4, Refunds/Reconciliation V5, Indexes V6, Payouts V7, Disputes V8, Internal Transfers V9 e Operator Audit Logs V10)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Banco Alvo:** PostgreSQL 16 · Database `ledgerpulse` · Schema `ledger_core` (conforme decisão fechada em [STATUS.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/STATUS.md) e [01-create-schemas.sql](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/infra/postgres/init/01-create-schemas.sql))
 
@@ -145,6 +145,18 @@ erDiagram
         bigint version
         timestamp created_at
     }
+    OPERATOR_AUDIT_LOGS {
+        uuid id PK
+        uuid actor_user_id FK
+        varchar actor_email
+        varchar actor_role
+        varchar action
+        varchar resource_type
+        uuid resource_id
+        text details_json
+        varchar correlation_id
+        timestamp created_at
+    }
 
     MERCHANTS ||--o{ ACCOUNTS : possui
     MERCHANTS ||--o{ PAYMENTS : origina
@@ -159,6 +171,7 @@ erDiagram
     USERS ||--o{ RISK_REVIEW_DECISIONS : decide
     USERS ||--o{ DISPUTES : resolve
     USERS ||--o{ INTERNAL_TRANSFERS : inicia
+    USERS ||--o{ OPERATOR_AUDIT_LOGS : audita
     ACCOUNTS ||--o{ PAYMENT_SPLITS : recebe
     ACCOUNTS ||--o{ PAYOUTS : origina_saque
     ACCOUNTS ||--o{ DISPUTES : retem
@@ -669,27 +682,76 @@ CREATE INDEX idx_internal_transfers_dest_created
 
 ---
 
-## 11. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
+## 11. Migration `V10__create_operator_audit_logs.sql` (`v1.4` — Auditoria Imutável de Operadores)
 
-Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente as mesmas migrations Flyway `V1` a `V9`** sem falhas de sintaxe:
+### 11.1 `ledger_core.operator_audit_logs` (Estritamente Append-Only)
+Registra ações administrativas e operacionais críticas (ex.: bloqueio/desbloqueio de contas `ACCOUNT_STATUS_CHANGED`, replay individual/em lote do Transactional Outbox `OUTBOX_EVENT_REQUEUED` / `OUTBOX_FAILED_REQUEUED`, etc.) sem `UPDATE` nem `DELETE`.
 
-1. **JDBC URL recomendada para `application-test.yml` (H2):**
-   `jdbc:h2:mem:ledgerpulse_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS ledger_core`
-2. **Qualificação explícita de schema:** todas as tabelas e FKs nas migrations usam o prefixo `ledger_core.` (com `spring.flyway.schemas=ledger_core` e `spring.jpa.properties.hibernate.default_schema=ledger_core`). Não usar comandos exclusivos como `SET search_path` dentro de `V1`–`V9`.
-3. **Tipos de data e texto portáteis (Regra Obrigatória):**
-   - Usar **sempre `TIMESTAMP WITH TIME ZONE`** e **nunca `TIMESTAMPTZ`** no DDL (garante compatibilidade estrita com H2 `2.2.224` `MODE=PostgreSQL` e PostgreSQL 16), sempre com `DEFAULT CURRENT_TIMESTAMP` (evitar `NOW()` ou casts `::jsonb`).
-   - Usar `TEXT` para `reason_codes_json` (`V2`), `payload_json` (`V3`), `recipient_reversals_json` e `findings_json` (`V5`) em vez de `JSONB` (evita divergência de dialeto no H2).
-   - Usar `VARCHAR(3)` em vez de `CHAR(3)` para `currency` (evita padding inconsistente entre JDBC drivers).
-4. **Geração de UUID na aplicação:** não utilizar `CREATE EXTENSION pgcrypto/uuid-ossp` nem `DEFAULT gen_random_uuid()` no DDL; todos os UUIDs são atribuídos no Java (`UUID.randomUUID()`).
-5. **Índices com ordenação:** índices simples e compostos (`ASC`/`DESC`) descritos em `V1`–`V9` funcionam tanto em PostgreSQL 16 quanto no H2 `2.2.224` em `MODE=PostgreSQL`.
+```sql
+CREATE TABLE ledger_core.operator_audit_logs (
+    id              UUID         PRIMARY KEY,
+    actor_user_id   UUID         NULL REFERENCES ledger_core.users(id),
+    actor_email     VARCHAR(160) NOT NULL,
+    actor_role      VARCHAR(30)  NOT NULL,
+    action          VARCHAR(60)  NOT NULL,
+    resource_type   VARCHAR(40)  NOT NULL,
+    resource_id     UUID         NULL,
+    details_json    TEXT         NOT NULL,
+    correlation_id  VARCHAR(64)  NOT NULL,
+    created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_audit_logs_created
+    ON ledger_core.operator_audit_logs (created_at DESC);
+
+CREATE INDEX idx_audit_logs_action_created
+    ON ledger_core.operator_audit_logs (action, created_at DESC);
+
+CREATE INDEX idx_audit_logs_resource
+    ON ledger_core.operator_audit_logs (resource_type, resource_id, created_at DESC);
+```
+
+| Coluna | Tipo SQL | Restrições / Default | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | `PRIMARY KEY` | Identificador único do registro de auditoria. |
+| `actor_user_id` | `UUID` | `NULL REFERENCES ledger_core.users(id)` | ID do usuário interno autenticado (quando disponível). |
+| `actor_email` | `VARCHAR(160)` | `NOT NULL` | Email/identidade do operador que executou a ação. |
+| `actor_role` | `VARCHAR(30)` | `NOT NULL` | Role autenticada do ator (ex.: `ADMIN`, `ANALYST`). |
+| `action` | `VARCHAR(60)` | `NOT NULL` | Nome canônico da ação auditada (ex.: `ACCOUNT_STATUS_CHANGED`, `OUTBOX_EVENT_REQUEUED`, `OUTBOX_FAILED_REQUEUED`). |
+| `resource_type` | `VARCHAR(40)` | `NOT NULL` | Tipo do recurso afetado (ex.: `ACCOUNT`, `OUTBOX_EVENT`). |
+| `resource_id` | `UUID` | `NULL` | Identificador do recurso afetado (opcional em ações em lote). |
+| `details_json` | `TEXT` | `NOT NULL` | Metadados estruturados JSON serializados como `TEXT` (proibido `JSONB` por portabilidade H2). |
+| `correlation_id` | `VARCHAR(64)` | `NOT NULL` | `X-Correlation-Id` propagado da requisição. |
+| `created_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL DEFAULT CURRENT_TIMESTAMP` | Timestamp UTC da ação (**sem `updated_at`**). |
+
+**Índices V10 (`operator_audit_logs`):**
+- `idx_audit_logs_created` ON `ledger_core.operator_audit_logs (created_at DESC)`
+- `idx_audit_logs_action_created` ON `ledger_core.operator_audit_logs (action, created_at DESC)`
+- `idx_audit_logs_resource` ON `ledger_core.operator_audit_logs (resource_type, resource_id, created_at DESC)`
 
 ---
 
-## 12. Semente Dev Local Padronizada (`dev` / `test`)
+## 12. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
 
-Para viabilizar imediatamente os testes da Semana 1 (Dias 05 e 07 — login JWT, verificação RBAC e autenticação `X-API-Key`), Semana 2 (Split, Ledger e Outbox), Semana 3 (Antifraude e Revisão Manual), Semana 5 (Estornos, Conciliação, Dashboard e Rate Limit), `v1.1` (Payouts), `v1.2` (Disputes) e `v1.3` (Internal Transfers & Admin Merchants), o ambiente local e de teste deve provisionar os registros determinísticos abaixo **somente fora de produção** (via `ApplicationRunner` com `@Profile({"local", "dev", "test"})` ou pasta Flyway `classpath:db/seed` carregada apenas em `dev`/`test`, nunca hardcoded para produção):
+Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente as mesmas migrations Flyway `V1` a `V10`** sem falhas de sintaxe:
 
-### 12.1 Operadores Internos (`ledger_core.users`)
+1. **JDBC URL recomendada para `application-test.yml` (H2):**
+   `jdbc:h2:mem:ledgerpulse_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS ledger_core`
+2. **Qualificação explícita de schema:** todas as tabelas e FKs nas migrations usam o prefixo `ledger_core.` (com `spring.flyway.schemas=ledger_core` e `spring.jpa.properties.hibernate.default_schema=ledger_core`). Não usar comandos exclusivos como `SET search_path` dentro de `V1`–`V10`.
+3. **Tipos de data e texto portáteis (Regra Obrigatória):**
+   - Usar **sempre `TIMESTAMP WITH TIME ZONE`** e **nunca `TIMESTAMPTZ`** no DDL (garante compatibilidade estrita com H2 `2.2.224` `MODE=PostgreSQL` e PostgreSQL 16), sempre com `DEFAULT CURRENT_TIMESTAMP` (evitar `NOW()` ou casts `::jsonb`).
+   - Usar `TEXT` para `reason_codes_json` (`V2`), `payload_json` (`V3`), `recipient_reversals_json`, `findings_json` (`V5`) e `details_json` (`V10`) em vez de `JSONB` (evita divergência de dialeto no H2).
+   - Usar `VARCHAR(3)` em vez de `CHAR(3)` para `currency` (evita padding inconsistente entre JDBC drivers).
+4. **Geração de UUID na aplicação:** não utilizar `CREATE EXTENSION pgcrypto/uuid-ossp` nem `DEFAULT gen_random_uuid()` no DDL; todos os UUIDs são atribuídos no Java (`UUID.randomUUID()`).
+5. **Índices com ordenação:** índices simples e compostos (`ASC`/`DESC`) descritos em `V1`–`V10` funcionam tanto em PostgreSQL 16 quanto no H2 `2.2.224` em `MODE=PostgreSQL`.
+
+---
+
+## 13. Semente Dev Local Padronizada (`dev` / `test`)
+
+Para viabilizar imediatamente os testes da Semana 1 (Dias 05 e 07 — login JWT, verificação RBAC e autenticação `X-API-Key`), Semana 2 (Split, Ledger e Outbox), Semana 3 (Antifraude e Revisão Manual), Semana 5 (Estornos, Conciliação, Dashboard e Rate Limit), `v1.1` (Payouts), `v1.2` (Disputes), `v1.3` (Internal Transfers & Admin Merchants) e `v1.4` (Operator Audit Logs, Account Status & Outbox Replay), o ambiente local e de teste deve provisionar os registros determinísticos abaixo **somente fora de produção** (via `ApplicationRunner` com `@Profile({"local", "dev", "test"})` ou pasta Flyway `classpath:db/seed` carregada apenas em `dev`/`test`, nunca hardcoded para produção):
+
+### 13.1 Operadores Internos (`ledger_core.users`)
 Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada como hash **BCrypt**).
 
 | ID (`UUID`) | Nome | Email | Role |
@@ -698,7 +760,7 @@ Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada 
 | `11111111-1111-4111-8111-111111111112` | `LedgerPulse Analyst` | `analyst@ledgerpulse.dev` | `ANALYST` |
 | `11111111-1111-4111-8111-111111111113` | `LedgerPulse Viewer` | `viewer@ledgerpulse.dev` | `VIEWER` |
 
-### 12.2 Merchant Demo (`ledger_core.merchants`)
+### 13.2 Merchant Demo (`ledger_core.merchants`)
 - **ID:** `7b92c3e0-1f42-4876-a1e2-901283471234`
 - **Nome:** `Acme Fintech Store`
 - **`default_fee_bps`:** `250` (`2.50%`)
@@ -707,7 +769,7 @@ Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada 
 - **`api_key_hash` armazenado no banco (SHA-256 hex lowercase):**
   `c7c6a21450462cbc3ab9eba66cb46fc1fa55686c524415346dcc58b55d8ae319`
 
-### 12.3 Contas Iniciais Padrão (`ledger_core.accounts`)
+### 13.3 Contas Iniciais Padrão (`ledger_core.accounts`)
 | ID (`UUID`) | `merchant_id` | `account_type` | `holder_name` | Saldo Inicial |
 | :--- | :--- | :--- | :--- | :---: |
 | `00000000-0000-4000-8000-000000000001` | `NULL` | `ESCROW` | `LedgerPulse Clearing Escrow` | `0` |

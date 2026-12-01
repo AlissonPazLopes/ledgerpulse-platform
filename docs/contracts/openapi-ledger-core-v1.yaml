@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Core API
-  version: "1.3.0"
+  version: "1.4.0"
   description: >
     Contrato REST v1 oficial do microsserviço `ledger-core-api` (Java 21 + Spring Boot 3.3+).
-    Congelado para Semanas 1–6 (`v1.0`), Payouts (`v1.1`), Disputes/Chargebacks (`v1.2`), Transferências Internas, Extrato CSV por Conta e Gestão Administrativa de Merchants (`v1.3`) no fluxo Contract-First.
+    Congelado para Semanas 1–6 (`v1.0`), Payouts (`v1.1`), Disputes/Chargebacks (`v1.2`), Transferências Internas/Extrato CSV/Admin Merchants (`v1.3`), Audit Logs Imutáveis/Bloqueio de Contas/Operação do Outbox (`v1.4`) no fluxo Contract-First.
     Invariante monetário: todos os valores financeiros são representados em centavos inteiros (`int64`).
 servers:
   - url: http://localhost:8080
@@ -16,6 +16,10 @@ tags:
     description: Autenticação de operadores internos via JWT
   - name: Admin
     description: Operações administrativas exclusivas para role ADMIN
+  - name: Admin Audit
+    description: Consulta e exportação CSV da trilha imutável de auditoria de operadores (v1.4)
+  - name: Admin Outbox
+    description: Observabilidade e replay administrativo de eventos do Transactional Outbox (v1.4)
   - name: Merchants
     description: Identidade e configurações do merchant autenticado via X-API-Key
   - name: Accounts
@@ -257,6 +261,206 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/admin/audit-logs:
+    get:
+      tags:
+        - Admin Audit
+      summary: Lista trilha imutável de auditoria de operadores (ADMIN/ANALYST, v1.4)
+      operationId: listOperatorAuditLogs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 60
+        - name: resourceType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 40
+        - name: actorEmail
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 160
+      responses:
+        "200":
+          description: Lista paginada de logs imutáveis de auditoria
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorAuditLogPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/audit-logs/export.csv:
+    get:
+      tags:
+        - Admin Audit
+      summary: Exporta trilha imutável de auditoria em CSV UTF-8 (ADMIN/ANALYST, v1.4)
+      operationId: exportOperatorAuditLogsCsv
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 60
+        - name: resourceType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 40
+        - name: actorEmail
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 160
+      responses:
+        "200":
+          description: Anexo CSV com cabeçalho `id,createdAt,actorUserId,actorEmail,actorRole,action,resourceType,resourceId,correlationId,detailsJson`
+          headers:
+            Content-Disposition:
+              description: Anexo CSV padrão da auditoria de operadores
+              schema:
+                type: string
+                example: "attachment; filename=\"ledgerpulse-operator-audit-logs.csv\""
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: "id,createdAt,actorUserId,actorEmail,actorRole,action,resourceType,resourceId,correlationId,detailsJson\n"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/outbox/summary:
+    get:
+      tags:
+        - Admin Outbox
+      summary: Resumo de contagens por status do Transactional Outbox (ADMIN/ANALYST, v1.4)
+      operationId: getOutboxSummary
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Contadores do Outbox Transacional
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutboxSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/outbox/events:
+    get:
+      tags:
+        - Admin Outbox
+      summary: Lista eventos do Transactional Outbox com filtros por status, eventType e aggregateType (ADMIN/ANALYST, v1.4)
+      operationId: listOutboxEvents
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OutboxEventStatus"
+        - name: eventType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 80
+        - name: aggregateType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 40
+      responses:
+        "200":
+          description: Lista paginada de eventos Outbox
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutboxEventPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/outbox/events/{eventId}/requeue:
+    post:
+      tags:
+        - Admin Outbox
+      summary: Reenfileira um evento FAILED do Outbox para PENDING e audita operação (ADMIN exclusivo, v1.4)
+      operationId: requeueOutboxEvent
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Evento resetado para PENDING (`attempts = 0`, `lastError = null`, `publishedAt = null`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutboxEventResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/admin/outbox/requeue-failed:
+    post:
+      tags:
+        - Admin Outbox
+      summary: Reenfileira em lote até 100 eventos FAILED do Outbox para PENDING e audita operação (ADMIN exclusivo, v1.4)
+      operationId: requeueFailedOutboxEvents
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      responses:
+        "200":
+          description: Quantidade e IDs dos eventos reenfileirados
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutboxBatchRequeueResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/merchants/me:
     get:
       tags:
@@ -365,6 +569,44 @@ paths:
                 $ref: "#/components/schemas/AccountResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/accounts/{id}/status:
+    patch:
+      tags:
+        - Accounts
+      summary: Bloqueia ou desbloqueia conta financeira (ACTIVE/BLOCKED), audita e publica SSE account.status_changed (ADMIN exclusivo, v1.4)
+      description: Exige JWT ADMIN (`ANALYST`/`VIEWER`/`MERCHANT` recebem `403`). Contas sistêmicas `ESCROW` e `PLATFORM_FEE` retornam `400 validation-error`.
+      operationId: updateAccountStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAccountStatusRequest"
+      responses:
+        "200":
+          description: Status da conta atualizado com auditoria e evento SSE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
   /api/v1/accounts/{id}/statement.csv:
@@ -2156,6 +2398,7 @@ components:
             - dispute.opened
             - dispute.resolved
             - transfer.completed
+            - account.status_changed
             - risk.feedback.recorded
             - reconciliation.completed
         schemaVersion:
@@ -3046,6 +3289,213 @@ components:
         rotatedAt:
           type: string
           format: date-time
+    UpdateAccountStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/AccountStatus"
+        reason:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          example: Revisao preventiva de compliance
+    OperatorAuditLogResponse:
+      type: object
+      required:
+        - id
+        - actorEmail
+        - actorRole
+        - action
+        - resourceType
+        - detailsJson
+        - correlationId
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorUserId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        actorEmail:
+          type: string
+          example: admin@ledgerpulse.dev
+        actorRole:
+          type: string
+          example: ADMIN
+        action:
+          type: string
+          example: ACCOUNT_STATUS_CHANGED
+        resourceType:
+          type: string
+          example: ACCOUNT
+        resourceId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        detailsJson:
+          type: string
+          example: "{\"previousStatus\":\"ACTIVE\",\"newStatus\":\"BLOCKED\"}"
+        correlationId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    OperatorAuditLogPageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperatorAuditLogResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    OutboxEventStatus:
+      type: string
+      enum:
+        - PENDING
+        - PUBLISHED
+        - FAILED
+    OutboxSummaryResponse:
+      type: object
+      required:
+        - totalEvents
+        - pendingCount
+        - publishedCount
+        - failedCount
+      properties:
+        totalEvents:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 42
+        pendingCount:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 1
+        publishedCount:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 39
+        failedCount:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 2
+    OutboxEventResponse:
+      type: object
+      required:
+        - id
+        - aggregateType
+        - aggregateId
+        - merchantId
+        - eventType
+        - correlationId
+        - status
+        - attempts
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        aggregateType:
+          type: string
+          example: PAYMENT
+        aggregateId:
+          type: string
+          format: uuid
+        merchantId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          example: payment.settled
+        correlationId:
+          type: string
+        status:
+          $ref: "#/components/schemas/OutboxEventStatus"
+        attempts:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 5
+        lastError:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        publishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    OutboxEventPageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutboxEventResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    OutboxBatchRequeueResponse:
+      type: object
+      required:
+        - requeuedCount
+        - eventIds
+      properties:
+        requeuedCount:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 2
+        eventIds:
+          type: array
+          items:
+            type: string
+            format: uuid
     ValidationFieldError:
       type: object
       required:

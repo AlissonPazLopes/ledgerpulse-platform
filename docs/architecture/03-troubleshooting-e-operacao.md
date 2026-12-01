@@ -1,12 +1,12 @@
-# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.3.0`)
+# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.4.0`)
 
-> **Versão:** `v1.3.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1` + Disputes/Risk Batch/Webhook Lifecycle `v1.2` + Transfers/Merchants/Explain/Ping `v1.3`)  
+> **Versão:** `v1.4.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1` + Disputes/Risk Batch/Webhook Lifecycle `v1.2` + Transfers/Merchants/Explain/Ping `v1.3` + Audit/Account Freeze/Outbox Replay/Risk Simulate Thresholds/Webhook Stats `v1.4`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Consumidores:** Chat 02 (instrumentação Micrometer/Prometheus nos 3 serviços) e Chat 04 (scrape `prometheus.yml`, `alerts.yml` e dashboards provisionados Grafana)
 
 ---
 
-## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.3.0`)
+## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.4.0`)
 
 Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenMetrics sem uso de ponto flutuante monetário (valores em contadores de evento, segundos de latência ou códigos de estado).
 
@@ -20,6 +20,8 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `ledger_disputes_total` | `Counter` | `action`, `reason` | Total de eventos de ciclo de vida de disputas/chargebacks (`action`: `opened`, `won`, `lost`; `reason`: `FRAUDULENT`, `DUPLICATE`, `PRODUCT_NOT_RECEIVED`, `UNRECOGNIZED`, `CREDIT_NOT_PROCESSED`) (`v1.2`). |
 | `ledger_transfers_total` | `Counter` | `sourceType`, `destinationType` | Total de transferências internas executadas (`INTERNAL_TRANSFER`) por tipo da conta origem e destino (`MERCHANT`, `RECIPIENT`) (`v1.3`). |
 | `ledger_merchant_api_key_rotations_total` | `Counter` | — | Total de rotações administrativas de `X-API-Key` executadas em `POST /api/v1/admin/merchants/{merchantId}/rotate-api-key` (`v1.3`). |
+| `ledger_account_status_changes_total` | `Counter` | `status` | Total de bloqueios/desbloqueios administrativos de contas executados em `PATCH /api/v1/accounts/{id}/status` por status resultante (`ACTIVE`, `BLOCKED`) (`v1.4`). |
+| `ledger_outbox_requeues_total` | `Counter` | `mode` | Total de eventos do Transactional Outbox reenfileirados de `FAILED` para `PENDING` (`mode`: `single` via `/outbox/events/{eventId}/requeue` ou `batch` via `/outbox/requeue-failed`) (`v1.4`). |
 | `risk_evaluation_latency_seconds` | `Timer` (Histograma) | — *(ou tags de outcome se configuradas)* | Latência da chamada Java → Python ao `risk-engine-ai` (publica `risk_evaluation_latency_seconds_bucket`, `risk_evaluation_latency_seconds_sum` e `risk_evaluation_latency_seconds_count`). |
 | `circuit_breaker_state` | `Gauge` | `name="riskEngine"` | Estado do Circuit Breaker Resilience4j: **`0` = `CLOSED`**, **`1` = `OPEN`**, **`2` = `HALF_OPEN`**, **`3` = `OTHER`** (`DISABLED` / `FORCED_OPEN` / `METRICS_ONLY`). |
 | `resilience4j_circuitbreaker_*` | Métricas nativas Resilience4j | `name="riskEngine"`, `state`, `kind` | Taxa de falhas, chamadas lentas, transições de estado e chamadas permitidas/recusadas nativas do `resilience4j-micrometer`. |
@@ -32,6 +34,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `risk_evaluation_total` | `Counter` | `decision` | Total de avaliações executadas no endpoint `POST /v1/risk/evaluate` (e por item no lote) por desfecho (`APPROVE`, `REVIEW`, `BLOCK`). |
 | `risk_batch_evaluation_total` | `Counter` | — | Total de requisições de avaliação em lote processadas em `POST /v1/risk/evaluate/batch` (`v1.2`). |
 | `risk_explain_total` | `Counter` | — | Total de análises de explicabilidade executadas em `POST /v1/risk/explain` (`v1.3`). |
+| `risk_threshold_simulations_total` | `Counter` | — | Total de simulações *what-if* de thresholds executadas em `POST /v1/risk/simulate-thresholds` (`v1.4`). |
 | `risk_evaluation_latency_seconds` | `Histogram` | — | Tempo de inferência ML + regras determinísticas com buckets cumulativos oficiais: **`0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1.0`, `+Inf`** (além de `_sum` e `_count`). |
 
 ### 1.3 `webhook-dispatcher` (`http://localhost:8082/actuator/prometheus`)
@@ -94,6 +97,15 @@ sum(increase(risk_explain_total[1h]))
 
 # 14. Taxa de sucesso nos test-pings de webhook (última 1h, v1.3)
 sum by (outcome) (increase(webhook_test_pings_total[1h]))
+
+# 15. Mudanças de status de contas (ACTIVE/BLOCKED) nas últimas 24h (v1.4)
+sum by (status) (increase(ledger_account_status_changes_total[24h]))
+
+# 16. Eventos de Outbox reenfileirados por modo nos últimos 15m (v1.4)
+sum by (mode) (increase(ledger_outbox_requeues_total[15m]))
+
+# 17. Simulações de thresholds antifraude executadas na última 1h (v1.4)
+sum(increase(risk_threshold_simulations_total[1h]))
 ```
 
 ---
@@ -159,6 +171,15 @@ groups:
         annotations:
           summary: "Volume elevado de disputas/chargebacks abertas"
           description: "Mais de 10 disputas foram abertas na última hora; revisar padrões antifraude e fila de chargebacks."
+
+      - alert: OutboxRequeueSpike
+        expr: sum(increase(ledger_outbox_requeues_total[15m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pico de reenfileiramento no Transactional Outbox"
+          description: "Mais de 5 eventos do Outbox foram reenfileirados manualmente nos últimos 15 minutos; verificar conectividade RabbitMQ e logs do OutboxRelayWorker."
 ```
 
 ---
@@ -175,7 +196,7 @@ groups:
 
 ### 4.2 Docker Desktop parado vs `LedgerCoreTestcontainersIT`
 - **Sintoma:** `mvn -B verify` no host Windows pula ou falha `LedgerCoreTestcontainersIT` com mensagem de daemon Docker indisponível (`//./pipe/dockerDesktopLinuxEngine`).
-- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V9` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
+- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V10` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
 - **Solução:** Inicie o **Docker Desktop** no Windows antes de rodar `mvn -B verify` localmente, ou valide a execução completa no GitHub Actions (`ubuntu-latest`).
 
 ### 4.3 Pagamentos caindo em `MANUAL_REVIEW` com `RISK_ENGINE_UNAVAILABLE`
@@ -230,3 +251,9 @@ docker compose ps
 - **Rotação ou Criação de `X-API-Key` (`POST /api/v1/admin/merchants` e `/rotate-api-key`):** o segredo `lp_live_<48 hex>` só é exibido uma única vez (*one-time reveal*) no momento da criação ou rotação. `GET /api/v1/admin/merchants` exibe exclusivamente `apiKeyFingerprint` (8 primeiros hex do SHA-256 seguidos de `"..."`). Se o merchant perder a chave, execute nova rotação (`POST /api/v1/admin/merchants/{merchantId}/rotate-api-key` com JWT `ADMIN`), incrementando `ledger_merchant_api_key_rotations_total`.
 - **Test Ping sem persistir histórico (`POST /api/v1/webhooks/endpoints/{endpointId}/test-ping`):** o disparo HMAC `webhook.ping` ocorre em Virtual Thread e **não** grava linhas em `webhook_deliveries` nem envia mensagens para `ledger.webhooks.dlq` mesmo quando `delivered == false`; acompanhe o resultado via resposta JSON e métrica `webhook_test_pings_total{outcome="success"|"failure"}`.
 - **Auditoria do score antifraude (`POST /v1/risk/explain`):** para investigar por que um pagamento recebeu `REVIEW`/`BLOCK`, envie os atributos originais para `/v1/risk/explain` e compare `random_forest_points`, `isolation_forest_points` e `deterministic_rules_boost` contra `review_threshold` (`45`) e `block_threshold` (`75`).
+
+### 4.9 Auditoria Imutável, Bloqueio de Contas, Replay do Outbox e Simulação de Thresholds (`v1.4`)
+- **Conta bloqueada (`status == "BLOCKED"` via `PATCH /api/v1/accounts/{id}/status`):** retorna `400 validation-error` se houver tentativa de alterar contas sistêmicas (`ESCROW` ou `PLATFORM_FEE`). Toda alteração válida grava trilha em `ledger_core.operator_audit_logs` (`action = "ACCOUNT_STATUS_CHANGED"`), emite SSE `account.status_changed` e incrementa `ledger_account_status_changes_total{status}`.
+- **Eventos em `FAILED` no Transactional Outbox:** após confirmar que o RabbitMQ voltou ao ar, liste eventos com `GET /api/v1/admin/outbox/events?status=FAILED` e execute `POST /api/v1/admin/outbox/events/{eventId}/requeue` ou `POST /api/v1/admin/outbox/requeue-failed` (JWT `ADMIN`). Caso o alerta **`OutboxRequeueSpike`** dispare, verifique possíveis desconexões intermitentes entre `ledger-core-api` e `rabbitmq:5672` ou payloads rejeitados pela exchange `ledger.events`.
+- **Simulação *what-if* de thresholds (`POST /v1/risk/simulate-thresholds`):** retorna `422 Unprocessable Entity` caso `block_threshold <= review_threshold` ou qualquer parâmetro receba `float`/`bool` em vez de inteiro estrito.
+- **Trilha de Auditoria (`GET /api/v1/admin/audit-logs` & `/export.csv`):** acessível para `ADMIN` e `ANALYST` (`VIEWER` e `X-API-Key` recebem `403 Forbidden`); exportações CSV utilizam `text/csv; charset=UTF-8` e refletem exatamente os mesmos filtros opcionais (`action`, `resourceType`, `actorEmail`).
