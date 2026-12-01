@@ -9,6 +9,7 @@ import dev.ledgerpulse.webhook.api.UpdateWebhookEndpointStatusRequest;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryAttemptResponse;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryResponse;
 import dev.ledgerpulse.webhook.api.WebhookEndpointResponse;
+import dev.ledgerpulse.webhook.api.WebhookEndpointStatsResponse;
 import dev.ledgerpulse.webhook.api.WebhookSummaryResponse;
 import dev.ledgerpulse.webhook.api.WebhookTestPingResponse;
 import dev.ledgerpulse.webhook.domain.WebhookDelivery;
@@ -166,6 +167,44 @@ public class WebhookManagementService {
     }
 
     @Transactional(readOnly = true)
+    public WebhookEndpointStatsResponse getEndpointStats(UUID endpointId) {
+        WebhookEndpoint endpoint = endpointRepository.findById(endpointId)
+                .orElseThrow(() -> new ResourceNotFoundException("Endpoint webhook não encontrado: " + endpointId));
+
+        long totalDeliveries = deliveryRepository.countByEndpointId(endpointId);
+        long deliveredCount = deliveryRepository.countByEndpointIdAndStatus(endpointId, WebhookDeliveryStatus.DELIVERED);
+        long pendingCount = deliveryRepository.countByEndpointIdAndStatus(endpointId, WebhookDeliveryStatus.PENDING);
+        long retryingCount = deliveryRepository.countByEndpointIdAndStatus(endpointId, WebhookDeliveryStatus.RETRYING);
+        long dlqCount = deliveryRepository.countByEndpointIdAndStatus(endpointId, WebhookDeliveryStatus.DLQ);
+
+        double successRatePercent = totalDeliveries == 0L
+                ? 0.0
+                : Math.round(((deliveredCount * 100.0) / totalDeliveries) * 100.0) / 100.0;
+
+        Double avg = deliveryRepository.findAverageLatencyMsByEndpointId(endpointId);
+        double averageLatencyMs = avg != null ? Math.round(avg * 100.0) / 100.0 : 0.0;
+
+        Instant lastDeliveredAt = deliveryRepository
+                .findTop1ByEndpointIdAndDeliveredAtIsNotNullOrderByDeliveredAtDesc(endpointId)
+                .map(WebhookDelivery::getDeliveredAt)
+                .orElse(null);
+
+        return new WebhookEndpointStatsResponse(
+                endpoint.getId(),
+                endpoint.getMerchantId(),
+                endpoint.getStatus(),
+                totalDeliveries,
+                deliveredCount,
+                pendingCount,
+                retryingCount,
+                dlqCount,
+                successRatePercent,
+                averageLatencyMs,
+                lastDeliveredAt
+        );
+    }
+
+    @Transactional(readOnly = true)
     public PageResponse<WebhookEndpointResponse> listEndpoints(
             UUID merchantId,
             WebhookEndpointStatus status,
@@ -199,22 +238,7 @@ public class WebhookManagementService {
             int size
     ) {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
-        Specification<WebhookDelivery> spec = (root, query, cb) -> {
-            List<Predicate> predicates = new ArrayList<>();
-            if (status != null) {
-                predicates.add(cb.equal(root.get("status"), status));
-            }
-            if (merchantId != null) {
-                predicates.add(cb.equal(root.get("merchantId"), merchantId));
-            }
-            if (StringUtils.hasText(eventType)) {
-                predicates.add(cb.equal(root.get("eventType"), eventType.trim()));
-            }
-            if (eventId != null) {
-                predicates.add(cb.equal(root.get("eventId"), eventId));
-            }
-            return cb.and(predicates.toArray(Predicate[]::new));
-        };
+        Specification<WebhookDelivery> spec = buildDeliverySpec(status, merchantId, eventType, eventId);
 
         Page<WebhookDelivery> deliveryPage = deliveryRepository.findAll(spec, pageable);
         List<WebhookDelivery> deliveries = deliveryPage.getContent();
@@ -241,6 +265,76 @@ public class WebhookManagementService {
                 attemptsByDelivery.getOrDefault(delivery.getId(), List.of())
         ));
         return PageResponse.from(mapped);
+    }
+
+    @Transactional(readOnly = true)
+    public String exportDeliveriesCsv(
+            WebhookDeliveryStatus status,
+            UUID merchantId,
+            String eventType
+    ) {
+        Specification<WebhookDelivery> spec = buildDeliverySpec(status, merchantId, eventType, null);
+        Sort sort = Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id"));
+        List<WebhookDelivery> deliveries = deliveryRepository.findAll(spec, sort);
+
+        StringBuilder csv = new StringBuilder(
+                "deliveryId,eventId,eventType,merchantId,endpointId,status,attemptCount,maxAttempts,lastHttpStatus,lastLatencyMs,correlationId,createdAt,deliveredAt\n"
+        );
+        for (WebhookDelivery d : deliveries) {
+            csv.append(d.getId()).append(',')
+                    .append(d.getEventId()).append(',')
+                    .append(escapeCsv(d.getEventType())).append(',')
+                    .append(d.getMerchantId()).append(',')
+                    .append(d.getEndpointId()).append(',')
+                    .append(d.getStatus().name()).append(',')
+                    .append(d.getAttemptCount()).append(',')
+                    .append(d.getMaxAttempts()).append(',')
+                    .append(d.getLastHttpStatus() != null ? d.getLastHttpStatus() : "").append(',')
+                    .append(d.getLastLatencyMs() != null ? d.getLastLatencyMs() : "").append(',')
+                    .append(escapeCsv(d.getCorrelationId())).append(',')
+                    .append(d.getCreatedAt()).append(',')
+                    .append(d.getDeliveredAt() != null ? d.getDeliveredAt() : "")
+                    .append('\n');
+        }
+        return csv.toString();
+    }
+
+    private Specification<WebhookDelivery> buildDeliverySpec(
+            WebhookDeliveryStatus status,
+            UUID merchantId,
+            String eventType,
+            UUID eventId
+    ) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (merchantId != null) {
+                predicates.add(cb.equal(root.get("merchantId"), merchantId));
+            }
+            if (StringUtils.hasText(eventType)) {
+                predicates.add(cb.equal(root.get("eventType"), eventType.trim()));
+            }
+            if (eventId != null) {
+                predicates.add(cb.equal(root.get("eventId"), eventId));
+            }
+            return cb.and(predicates.toArray(Predicate[]::new));
+        };
+    }
+
+    private static String escapeCsv(String value) {
+        if (value == null) {
+            return "";
+        }
+        boolean mustQuote = value.indexOf(',') >= 0
+                || value.indexOf('"') >= 0
+                || value.indexOf('\n') >= 0
+                || value.indexOf('\r') >= 0;
+        if (!mustQuote) {
+            return value;
+        }
+        return '"' + value.replace("\"", "\"\"") + '"';
     }
 
     public DlqReplayResponse replayDlqDelivery(UUID deliveryId) {
