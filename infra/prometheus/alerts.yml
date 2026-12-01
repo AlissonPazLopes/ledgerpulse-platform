@@ -54,3 +54,12 @@ groups:
         annotations:
           summary: "Volume elevado de disputas/chargebacks abertas"
           description: "Mais de 10 disputas foram abertas na última hora; revisar padrões antifraude e fila de chargebacks."
+
+      - alert: OutboxRequeueSpike
+        expr: sum(increase(ledger_outbox_requeues_total[15m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pico de reenfileiramento no Transactional Outbox"
+          description: "Mais de 5 eventos do Outbox foram reenfileirados manualmente nos últimos 15 minutos; verificar conectividade RabbitMQ e logs do OutboxRelayWorker."
