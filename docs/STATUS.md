@@ -1,8 +1,8 @@
 # 📌 Estado Compartilhado do Projeto (`ledgerpulse-platform`)
 
-> **Atualizado em:** 30/11/2026  
-> **Fase Atual:** `Release v1.3.0 Pronta — Transferências Internas (V9), Extrato CSV, Admin Merchants, Explicabilidade /v1/risk/explain e Webhook Test Ping/Summary (Branch feat/v1.3-transfers-merchants-explain-ping com 12 commits locais)`  
-> **Próximo Marco:** **Revisão & Push `v1.3.0` (Sob Comando Explícito)** (Envio da branch `feat/v1.3-transfers-merchants-explain-ping`, abertura do PR #9 contra `main` e validação no CI)
+> **Atualizado em:** 01/12/2026  
+> **Fase Atual:** `Release v1.4.0 Pronta — Auditoria de Operadores (V10), Account Freeze, Outbox Ops, Simulador de Thresholds & Webhook CSV/Stats (Branch feat/v1.4-audit-outbox-freeze-thresholds-csv com 10 commits locais)`  
+> **Próximo Marco:** **Revisão & Push `v1.4.0` (Sob Comando Explícito)** (Envio da branch `feat/v1.4-audit-outbox-freeze-thresholds-csv`, abertura do PR #10 contra `main` e validação no CI)
 
 ---
 
@@ -29,7 +29,8 @@
 | **Semana 6** | `36–42` | Métricas Prometheus nos 3 serviços, Dashboards Grafana provisionados, Script Load & Chaos Testing, Documentação C4/Postman, Auditoria Docker Clean Run e Release `v1.0.0` | `00`, `01`, `02`, `03`, `04` | ✅ Dias 36–42 Concluídos (Release `v1.0.0` em `main`) |
 | **Release v1.1.0** | `Pós-v1.0` | Payouts (`V7`, `MERCHANT_PAYOUT`, `payout.settled`), `/payments` + `RefundPaymentModal` + `CreatePayoutModal` e retry HTTP 429 do Maven no CI | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #7 merged) |
 | **Release v1.2.0** | `Pós-v1.1` | Disputes/Chargebacks (`V8`, `DISPUTE_*`), Risk Batch & Rules (`/v1/risk/evaluate/batch`, `/v1/risk/rules`), Webhook Lifecycle/HMAC Rotation/Batch DLQ Replay e Alertas SLO (`alerts.yml`) | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #8 merged) |
-| **Release v1.3.0** | `Pós-v1.2` | Transferências Internas (`V9`, `INTERNAL_TRANSFER`), Extrato CSV, Admin Merchants (`/api/v1/admin/merchants`), Explicabilidade `/v1/risk/explain` e Webhook Test Ping/Summary | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch local `feat/v1.3-transfers-merchants-explain-ping` (12 commits) |
+| **Release v1.3.0** | `Pós-v1.2` | Transferências Internas (`V9`, `INTERNAL_TRANSFER`), Extrato CSV, Admin Merchants (`/api/v1/admin/merchants`), Explicabilidade `/v1/risk/explain` e Webhook Test Ping/Summary | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #9 merged) |
+| **Release v1.4.0** | `Pós-v1.3` | Auditoria Imutável (`V10`, `/api/v1/admin/audit-logs`), Bloqueio/Desbloqueio de Contas (`account.status_changed`), Outbox Ops (`/api/v1/admin/outbox/*`), `/v1/risk/simulate-thresholds`, Webhook CSV/Stats e Alertas/Grafana `17–18` | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch local `feat/v1.4-audit-outbox-freeze-thresholds-csv` (10 commits) |
 
 ---
 
@@ -42,6 +43,12 @@
 ---
 
 ## 4. 🔄 Último Handoff entre Chats
+
+- **01/12/2026 — Release `v1.4.0` Consolidada na Branch Local `feat/v1.4-audit-outbox-freeze-thresholds-csv` (10 Commits):**
+  - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.4.0` em `docs/contracts/` (`api-v1-overview.md` §§4.24–4.26/5.5/6.9/4.12, OpenAPI `1.4.0` dos 3 serviços, `ledgerpulse.postman_collection.json` com 18 variáveis / 14 pastas / 70 requisições) e `docs/architecture/` (`V10__create_operator_audit_logs.sql`, métricas `v1.4` e alerta `OutboxRequeueSpike`).
+  - **Chat 02 (`dev-backend-ia`):** Implementou em `ledger-core-api` Auditoria Imutável (`V10`, `OperatorAuditService`, `/api/v1/admin/audit-logs` + `/export.csv` e registro em Merchants/Accounts/Outbox), Freeze/Unfreeze de Contas (`PATCH /api/v1/accounts/{id}/status`, `AccountRepository.requireActiveMerchantAccount`, SSE `account.status_changed`, `ledger_account_status_changes_total`) e Outbox Ops (`/api/v1/admin/outbox/summary`, `/events`, `/requeue`, `/requeue-failed`, `ledger_outbox_requeues_total`); em `risk-engine-ai` o simulador `POST /v1/risk/simulate-thresholds` (`risk_threshold_simulations_total`); e em `webhook-dispatcher` `GET /api/v1/webhooks/deliveries/export.csv` + `GET /api/v1/webhooks/endpoints/{endpointId}/stats`. Verificação independente: `mvn -f services/ledger-core-api/pom.xml -B verify` (`63/63` Surefire; `LedgerCoreTestcontainersIT` `1/1 skipped` por Docker parado), `mvn -f services/webhook-dispatcher/pom.xml -B test` (`18/18`) e `risk-engine-ai` (`ruff` sem erros + `pytest` `18/18`).
+  - **Chat 03 (`dev-frontend-ux`):** Implementou `/ops-audit` (`OpsAuditConsolePage` com abas Auditoria + CSV e Outbox Ops + Requeue), Freeze/Unfreeze em `AccountsPage`, Export CSV + Stats por endpoint em `WebhooksConsolePage` e SSE `account.status_changed`. Verificação independente: `npm --prefix apps/web-console test` (`14` arquivos / `29` testes), `typecheck` e `build` (`vite v6.4.6`, `2045` módulos).
+  - **Chat 04 (`devops-qa-guardiao`):** Adicionou a regra `OutboxRequeueSpike` em `infra/prometheus/alerts.yml` (7 alertas SLO), painéis `17` e `18` em `infra/grafana/dashboards/ledgerpulse-overview.json` (`18` painéis) e atualizou o `README.md` para `v1.4.0` (`docker compose config --quiet`, `--self-test` dos scripts Python e validação JSON aprovados).
 
 - **30/11/2026 — Release `v1.3.0` Consolidada na Branch Local `feat/v1.3-transfers-merchants-explain-ping` (12 Commits):**
   - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.3.0` em `docs/contracts/` (`api-v1-overview.md` §§4.21–4.23/5.4/6.8, OpenAPI `1.3.0` dos 3 serviços, `events-rabbitmq.md` `transfer.completed`, `ledgerpulse.postman_collection.json` com 17 variáveis / 12 pastas / 60 requisições) e `docs/architecture/` (`V9__create_internal_transfers.sql`, métricas `v1.3` e operação).
