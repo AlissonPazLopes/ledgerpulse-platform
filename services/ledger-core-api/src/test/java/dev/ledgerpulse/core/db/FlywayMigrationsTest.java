@@ -28,13 +28,13 @@ class FlywayMigrationsTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void shouldApplyV1ThroughV9AndCreateAllCoreTablesAndPerformanceIndexes() {
+    void shouldApplyV1ThroughV10AndCreateAllCoreTablesAndPerformanceIndexes() {
         List<String> appliedVersions = Arrays.stream(flyway.info().applied())
                 .map(MigrationInfo::getVersion)
                 .map(Object::toString)
                 .toList();
 
-        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
 
         List<String> tables = jdbcTemplate.queryForList(
                 """
@@ -60,7 +60,8 @@ class FlywayMigrationsTest {
                 "reconciliation_reports",
                 "payouts",
                 "disputes",
-                "internal_transfers"
+                "internal_transfers",
+                "operator_audit_logs"
         );
 
         List<String> indexes = jdbcTemplate.queryForList(
@@ -83,7 +84,10 @@ class FlywayMigrationsTest {
                 "idx_disputes_merchant_status_created",
                 "idx_disputes_payment_created",
                 "idx_internal_transfers_source_created",
-                "idx_internal_transfers_dest_created"
+                "idx_internal_transfers_dest_created",
+                "idx_audit_logs_created",
+                "idx_audit_logs_action_created",
+                "idx_audit_logs_resource"
         );
     }
 
