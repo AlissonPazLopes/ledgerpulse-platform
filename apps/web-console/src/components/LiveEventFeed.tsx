@@ -55,6 +55,10 @@ const EVENT_TYPE_BADGE_MAP: Record<
     label: 'transfer.completed',
     badgeClass: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
   },
+  'account.status_changed': {
+    label: 'account.status_changed',
+    badgeClass: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  },
 };
 
 const CONNECTION_STATUS_UI: Record<
@@ -174,6 +178,7 @@ export function LiveEventFeed({
             const payoutId = getPayloadString(event.payload, 'payoutId');
             const disputeId = getPayloadString(event.payload, 'disputeId');
             const transferId = getPayloadString(event.payload, 'transferId');
+            const accountId = getPayloadString(event.payload, 'accountId');
             const status = getPayloadString(event.payload, 'status');
 
             return (
@@ -222,6 +227,11 @@ export function LiveEventFeed({
                   {transferId && (
                     <span title={transferId} className="font-mono text-cyan-300">
                       transfer: {truncateId(transferId)}
+                    </span>
+                  )}
+                  {accountId && (
+                    <span title={accountId} className="font-mono text-amber-300">
+                      account: {truncateId(accountId)}
                     </span>
                   )}
                   <span title={event.correlationId} className="font-mono text-slate-500">

@@ -1,4 +1,11 @@
-import { httpClient } from '../lib/httpClient';
+import { getStoredAccessToken } from '../lib/authStorage';
+import {
+  ApiError,
+  generateCorrelationId,
+  getServiceBaseUrl,
+  httpClient,
+  toApiErrorFromResponse,
+} from '../lib/httpClient';
 import type {
   BatchDlqReplayRequest,
   BatchDlqReplayResponse,
@@ -12,6 +19,7 @@ import type {
   WebhookDelivery,
   WebhookDeliveryStatus,
   WebhookEndpoint,
+  WebhookEndpointStats,
   WebhookEndpointStatus,
   WebhookSummaryResponse,
   WebhookTestPingResponse,
@@ -157,5 +165,93 @@ export const webhooksService = {
     return httpClient.get<WebhookSummaryResponse>('/api/v1/webhooks/summary', {
       service: 'webhook',
     });
+  },
+
+  getEndpointStats(endpointId: string): Promise<WebhookEndpointStats> {
+    return httpClient.get<WebhookEndpointStats>(
+      `/api/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/stats`,
+      {
+        service: 'webhook',
+      },
+    );
+  },
+
+  async downloadDeliveriesCsv(
+    params: Pick<ListWebhookDeliveriesParams, 'status' | 'merchantId' | 'eventType'> = {},
+  ): Promise<Blob> {
+    const searchParams = new URLSearchParams();
+    const status = cleanOptionalParam(params.status);
+    const merchantId = cleanOptionalParam(params.merchantId);
+    const eventType = cleanOptionalParam(params.eventType);
+
+    if (status) searchParams.set('status', status);
+    if (merchantId) searchParams.set('merchantId', merchantId);
+    if (eventType) searchParams.set('eventType', eventType);
+
+    const queryString = searchParams.toString();
+    const path = queryString
+      ? `/api/v1/webhooks/deliveries/export.csv?${queryString}`
+      : '/api/v1/webhooks/deliveries/export.csv';
+    const url = `${getServiceBaseUrl('webhook')}${path}`;
+    const correlationId = generateCorrelationId();
+    const token = getStoredAccessToken();
+
+    const headers: Record<string, string> = {
+      Accept: 'text/csv, application/problem+json',
+      'X-Correlation-Id': correlationId,
+    };
+
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'GET',
+        headers,
+      });
+    } catch {
+      throw new ApiError({
+        type: 'https://ledgerpulse.dev/errors/network-error',
+        title: 'Service Unavailable',
+        status: 0,
+        detail:
+          'Não foi possível conectar ao webhook-dispatcher para exportar entregas CSV.',
+        instance: '/api/v1/webhooks/deliveries/export.csv',
+        correlationId,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (!response.ok) {
+      throw await toApiErrorFromResponse(
+        response,
+        '/api/v1/webhooks/deliveries/export.csv',
+        correlationId,
+      );
+    }
+
+    const csvBlob = await response.blob();
+
+    if (
+      typeof document !== 'undefined' &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function'
+    ) {
+      const objectUrl = URL.createObjectURL(csvBlob);
+      try {
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = 'ledgerpulse-webhook-deliveries.csv';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    }
+
+    return csvBlob;
   },
 };

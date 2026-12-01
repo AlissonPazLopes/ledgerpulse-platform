@@ -340,7 +340,8 @@ export type SseDomainEventType =
   | 'payout.settled'
   | 'dispute.opened'
   | 'dispute.resolved'
-  | 'transfer.completed';
+  | 'transfer.completed'
+  | 'account.status_changed';
 
 export interface SseDomainEvent {
   eventId: string;
@@ -580,6 +581,66 @@ export interface WebhookSummaryResponse {
   retryingCount: number;
   dlqCount: number;
   averageLatencyMs: number;
+}
+
+export interface UpdateAccountStatusRequest {
+  status: AccountStatus;
+  reason?: string | null;
+}
+
+export interface OperatorAuditLog {
+  id: string;
+  actorUserId?: string | null;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  resourceType: string;
+  resourceId?: string | null;
+  detailsJson: string;
+  correlationId: string;
+  createdAt: string;
+}
+
+export type OutboxEventStatus = 'PENDING' | 'PUBLISHED' | 'FAILED';
+
+export interface OutboxSummary {
+  totalEvents: number;
+  pendingCount: number;
+  publishedCount: number;
+  failedCount: number;
+}
+
+export interface OutboxEventItem {
+  id: string;
+  aggregateType: string;
+  aggregateId: string;
+  merchantId: string;
+  eventType: string;
+  correlationId: string;
+  status: OutboxEventStatus;
+  attempts: number;
+  lastError?: string | null;
+  createdAt: string;
+  publishedAt?: string | null;
+}
+
+export interface OutboxBatchRequeueResponse {
+  requeuedCount: number;
+  eventIds: string[];
+}
+
+export interface WebhookEndpointStats {
+  endpointId: string;
+  merchantId: string;
+  status: WebhookEndpointStatus;
+  totalDeliveries: number;
+  deliveredCount: number;
+  pendingCount: number;
+  retryingCount: number;
+  dlqCount: number;
+  successRatePercent: number;
+  averageLatencyMs: number;
+  lastDeliveredAt?: string | null;
 }
 
 

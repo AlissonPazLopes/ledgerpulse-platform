@@ -11,6 +11,7 @@ import type {
   AccountType,
   CreateAccountRequest,
   PageResponse,
+  UpdateAccountStatusRequest,
 } from '../types/api';
 
 export interface ListAccountsParams {
@@ -43,6 +44,19 @@ export const accountsService = {
 
   createAccount(payload: CreateAccountRequest): Promise<Account> {
     return httpClient.post<Account>('/api/v1/accounts', payload);
+  },
+
+  updateAccountStatus(
+    accountId: string,
+    payload: UpdateAccountStatusRequest,
+  ): Promise<Account> {
+    return httpClient.patch<Account>(
+      `/api/v1/accounts/${encodeURIComponent(accountId)}/status`,
+      payload,
+      {
+        service: 'core',
+      },
+    );
   },
 
   async downloadAccountStatementCsv(accountId: string): Promise<Blob> {
