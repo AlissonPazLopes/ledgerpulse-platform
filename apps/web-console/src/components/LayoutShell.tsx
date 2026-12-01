@@ -4,6 +4,7 @@ import {
   Activity,
   BookOpenCheck,
   Building2,
+  ClipboardList,
   CreditCard,
   FileCheck2,
   Gavel,
@@ -89,6 +90,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Integridade & Conciliação',
     subtitle: 'Relatórios & CSV',
     icon: FileCheck2,
+  },
+  {
+    to: '/ops-audit',
+    label: 'Auditoria & Outbox',
+    subtitle: 'Trilha Admin & Replay',
+    icon: ClipboardList,
   },
 ];
 

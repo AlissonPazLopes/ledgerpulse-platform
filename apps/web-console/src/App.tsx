@@ -10,6 +10,7 @@ import { FraudReviewCenterPage } from './pages/FraudReviewCenterPage';
 import { LedgerAuditPage } from './pages/LedgerAuditPage';
 import { LoginPage } from './pages/LoginPage';
 import { MerchantsAdminPage } from './pages/MerchantsAdminPage';
+import { OpsAuditConsolePage } from './pages/OpsAuditConsolePage';
 import { PaymentsExplorerPage } from './pages/PaymentsExplorerPage';
 import { ReconciliationPage } from './pages/ReconciliationPage';
 import { WebhooksConsolePage } from './pages/WebhooksConsolePage';
@@ -33,6 +34,7 @@ export function App() {
               <Route path="/payments" element={<PaymentsExplorerPage />} />
               <Route path="/disputes" element={<DisputesCenterPage />} />
               <Route path="/reconciliation" element={<ReconciliationPage />} />
+              <Route path="/ops-audit" element={<OpsAuditConsolePage />} />
             </Route>
           </Route>
 

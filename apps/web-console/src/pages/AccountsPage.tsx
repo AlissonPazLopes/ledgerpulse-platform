@@ -10,6 +10,8 @@ import {
   RefreshCw,
   RotateCcw,
   Scale,
+  ShieldBan,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { CreateAccountModal } from '../components/CreateAccountModal';
@@ -27,6 +29,7 @@ import { payoutsService, type CreatePayoutResult } from '../services/payoutsServ
 import type { CreateTransferResult } from '../services/transfersService';
 import type {
   Account,
+  AccountStatus,
   AccountType,
   PageResponse,
   PayoutMethod,
@@ -87,6 +90,10 @@ export function AccountsPage() {
   const [lastTransferResult, setLastTransferResult] = useState<CreateTransferResult | null>(null);
   const [downloadingStatementId, setDownloadingStatementId] = useState<string | null>(null);
   const [statementDownloadBanner, setStatementDownloadBanner] = useState<string | null>(null);
+
+  // Account Freeze / Unfreeze (v1.4)
+  const [togglingAccountId, setTogglingAccountId] = useState<string | null>(null);
+  const [accountStatusBanner, setAccountStatusBanner] = useState<Account | null>(null);
 
   const loadAccounts = useCallback(async () => {
     setIsLoading(true);
@@ -246,6 +253,56 @@ export function AccountsPage() {
       }
     } finally {
       setDownloadingStatementId(null);
+    }
+  };
+
+  const handleToggleAccountStatus = async (account: Account) => {
+    if (
+      !isAdmin ||
+      (account.accountType !== 'MERCHANT' && account.accountType !== 'RECIPIENT')
+    ) {
+      return;
+    }
+
+    const nextStatus: AccountStatus = account.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE';
+    setTogglingAccountId(account.id);
+    setProblem(null);
+    setAccountStatusBanner(null);
+
+    try {
+      const updated = await accountsService.updateAccountStatus(account.id, {
+        status: nextStatus,
+        reason:
+          nextStatus === 'BLOCKED'
+            ? 'Bloqueio administrativo via console'
+            : 'Reativação administrativa via console',
+      });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
+            }
+          : prev,
+      );
+      setInspectedAccount((prev) => (prev && prev.id === updated.id ? updated : prev));
+      setAccountStatusBanner(updated);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setProblem(error.problem);
+      } else {
+        setProblem({
+          type: 'https://ledgerpulse.dev/errors/unexpected',
+          title: 'Erro ao atualizar status da conta',
+          status: 500,
+          detail: 'Não foi possível executar PATCH /api/v1/accounts/{id}/status.',
+          instance: `/api/v1/accounts/${account.id}/status`,
+          correlationId: 'unavailable',
+          timestamp: new Date().toISOString(),
+        });
+      }
+    } finally {
+      setTogglingAccountId(null);
     }
   };
 
@@ -423,6 +480,31 @@ export function AccountsPage() {
             aria-label="Fechar aviso de extrato CSV"
             onClick={() => setStatementDownloadBanner(null)}
             className="rounded p-1 text-emerald-300 hover:bg-emerald-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Account Status Change Feedback */}
+      {accountStatusBanner && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+        >
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-amber-300" />
+            <span>
+              Conta <strong>{accountStatusBanner.holderName}</strong> atualizada para status{' '}
+              <strong className="font-mono">{accountStatusBanner.status}</strong> (
+              <code className="font-mono text-amber-200">v{accountStatusBanner.version}</code>).
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de status da conta"
+            onClick={() => setAccountStatusBanner(null)}
+            className="rounded p-1 text-amber-300 hover:bg-amber-500/20"
           >
             <X className="h-4 w-4" />
           </button>
@@ -743,6 +825,52 @@ export function AccountsPage() {
                                   : 'Extrato CSV'}
                               </span>
                             </button>
+
+                            {(account.accountType === 'MERCHANT' ||
+                              account.accountType === 'RECIPIENT') && (
+                              <button
+                                type="button"
+                                disabled={!isAdmin || togglingAccountId === account.id}
+                                onClick={() => void handleToggleAccountStatus(account)}
+                                aria-label={
+                                  account.status === 'ACTIVE'
+                                    ? `Bloquear conta ${account.holderName}`
+                                    : `Reativar conta ${account.holderName}`
+                                }
+                                title={
+                                  isAdmin
+                                    ? account.status === 'ACTIVE'
+                                      ? 'Bloquear conta (status BLOCKED)'
+                                      : 'Reativar conta (status ACTIVE)'
+                                    : 'Bloqueio e reativação de contas restritos ao perfil ADMIN'
+                                }
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:border-slate-800 disabled:bg-slate-800 disabled:text-slate-500 ${
+                                  account.status === 'ACTIVE'
+                                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
+                                    : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                                }`}
+                              >
+                                {account.status === 'ACTIVE' ? (
+                                  <>
+                                    <ShieldBan className="h-3 w-3" />
+                                    <span>
+                                      {togglingAccountId === account.id
+                                        ? 'Bloqueando...'
+                                        : 'Bloquear'}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ShieldCheck className="h-3 w-3" />
+                                    <span>
+                                      {togglingAccountId === account.id
+                                        ? 'Reativando...'
+                                        : 'Reativar'}
+                                    </span>
+                                  </>
+                                )}
+                              </button>
+                            )}
 
                             {account.status === 'ACTIVE' &&
                               (account.accountType === 'MERCHANT' ||

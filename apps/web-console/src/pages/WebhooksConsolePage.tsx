@@ -1,11 +1,13 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
+  BarChart3,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
   Filter,
   KeyRound,
   Lock,
@@ -43,6 +45,7 @@ import type {
   WebhookDelivery,
   WebhookDeliveryStatus,
   WebhookEndpoint,
+  WebhookEndpointStats,
   WebhookEndpointStatus,
   WebhookSummaryResponse,
   WebhookTestPingResponse,
@@ -136,6 +139,12 @@ export function WebhooksConsolePage() {
   const [pingResultsByEndpoint, setPingResultsByEndpoint] = useState<
     Record<string, WebhookTestPingResponse>
   >({});
+
+  // Endpoint Stats & CSV Export (v1.4)
+  const [loadingStatsId, setLoadingStatsId] = useState<string | null>(null);
+  const [statsByEndpoint, setStatsByEndpoint] = useState<Record<string, WebhookEndpointStats>>({});
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [csvExportBanner, setCsvExportBanner] = useState<string | null>(null);
 
   const loadEndpoints = useCallback(async () => {
     setEndpointsLoading(true);
@@ -451,6 +460,64 @@ export function WebhooksConsolePage() {
     }
   };
 
+  const handleLoadEndpointStats = async (endpointId: string) => {
+    setLoadingStatsId(endpointId);
+    setEndpointActionProblem(null);
+
+    try {
+      const stats = await webhooksService.getEndpointStats(endpointId);
+      setStatsByEndpoint((prev) => ({
+        ...prev,
+        [endpointId]: stats,
+      }));
+    } catch (error) {
+      setEndpointActionProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao consultar estatísticas do endpoint webhook.',
+              `/api/v1/webhooks/endpoints/${endpointId}/stats`,
+            ),
+      );
+    } finally {
+      setLoadingStatsId(null);
+    }
+  };
+
+  const handleHideEndpointStats = (endpointId: string) => {
+    setStatsByEndpoint((prev) => {
+      const next = { ...prev };
+      delete next[endpointId];
+      return next;
+    });
+  };
+
+  const handleExportDeliveriesCsv = async () => {
+    setExportingCsv(true);
+    setReplayProblem(null);
+    setCsvExportBanner(null);
+
+    try {
+      await webhooksService.downloadDeliveriesCsv({
+        status: appliedFilters.status,
+        merchantId: appliedFilters.merchantId,
+        eventType: appliedFilters.eventType,
+      });
+      setCsvExportBanner('ledgerpulse-webhook-deliveries.csv');
+    } catch (error) {
+      setReplayProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao exportar entregas de webhook em CSV.',
+              '/api/v1/webhooks/deliveries/export.csv',
+            ),
+      );
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const deliveries = deliveriesData?.items ?? [];
 
   return (
@@ -690,6 +757,28 @@ export function WebhooksConsolePage() {
         </div>
       )}
 
+      {csvExportBanner && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
+        >
+          <div className="flex items-center gap-2.5">
+            <Download className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>
+              Entregas CSV exportadas: <code className="font-mono">{csvExportBanner}</code>
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de exportação CSV"
+            onClick={() => setCsvExportBanner(null)}
+            className="rounded p-1 text-emerald-300 hover:bg-emerald-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Summary KPI Strip (v1.3) */}
       {(summaryLoading || summary) && (
         <section
@@ -818,6 +907,7 @@ export function WebhooksConsolePage() {
               {endpoints.map((ep) => {
                 const statusBadge = WEBHOOK_ENDPOINT_STATUS_BADGE_MAP[ep.status];
                 const pingResult = pingResultsByEndpoint[ep.id];
+                const endpointStats = statsByEndpoint[ep.id];
                 return (
                   <article
                     key={ep.id}
@@ -848,6 +938,20 @@ export function WebhooksConsolePage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={loadingStatsId === ep.id}
+                          onClick={() => void handleLoadEndpointStats(ep.id)}
+                          aria-label={`Ver Stats de ${ep.targetUrl}`}
+                          title="Consultar entregas, taxa de sucesso e DLQ deste endpoint"
+                          className="inline-flex items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-[11px] font-medium text-violet-200 transition-colors hover:bg-violet-500/20 disabled:opacity-50"
+                        >
+                          <BarChart3 className="h-3 w-3" />
+                          <span>
+                            {loadingStatsId === ep.id ? 'Carregando...' : 'Ver Stats'}
+                          </span>
+                        </button>
+
                         <button
                           type="button"
                           disabled={!canOperate || pingingEndpointId === ep.id}
@@ -946,6 +1050,48 @@ export function WebhooksConsolePage() {
                         )}
                       </div>
                     )}
+
+                    {endpointStats && (
+                      <div className="mt-2.5 rounded-lg border border-violet-500/35 bg-violet-500/10 px-3 py-2.5 text-[11px] text-violet-100">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-violet-200">
+                            Estatísticas do Endpoint
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Ocultar stats de ${ep.targetUrl}`}
+                            onClick={() => handleHideEndpointStats(ep.id)}
+                            className="rounded p-0.5 text-violet-300 hover:bg-violet-500/20"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <dl className="mt-2 grid grid-cols-2 gap-2 font-mono sm:grid-cols-4">
+                          <div>
+                            <dt className="text-[10px] uppercase text-violet-300/80">Entregas</dt>
+                            <dd className="font-bold text-white">
+                              {endpointStats.totalDeliveries}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] uppercase text-violet-300/80">Sucesso</dt>
+                            <dd className="font-bold text-emerald-300">
+                              {endpointStats.successRatePercent.toFixed(1)}%
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] uppercase text-violet-300/80">DLQ</dt>
+                            <dd className="font-bold text-rose-300">{endpointStats.dlqCount}</dd>
+                          </div>
+                          <div>
+                            <dt className="text-[10px] uppercase text-violet-300/80">Latência</dt>
+                            <dd className="font-bold text-sky-200">
+                              {endpointStats.averageLatencyMs.toFixed(1)} ms
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -993,6 +1139,16 @@ export function WebhooksConsolePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportingCsv || deliveriesLoading}
+              onClick={() => void handleExportDeliveriesCsv()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>{exportingCsv ? 'Exportando CSV...' : 'Exportar Entregas CSV'}</span>
+            </button>
+
             <button
               type="button"
               disabled={!canOperate || batchReplaying || deliveriesLoading}
