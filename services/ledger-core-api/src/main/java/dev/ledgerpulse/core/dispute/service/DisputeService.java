@@ -297,15 +297,7 @@ public class DisputeService {
             );
         }
 
-        Account merchantAccount = accountRepository
-                .findFirstByMerchantIdAndAccountTypeAndStatusOrderByCreatedAtAsc(
-                        payment.getMerchantId(),
-                        AccountType.MERCHANT,
-                        AccountStatus.ACTIVE
-                )
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Conta MERCHANT ativa não encontrada para merchant " + payment.getMerchantId()
-                ));
+        Account merchantAccount = accountRepository.requireActiveMerchantAccount(payment.getMerchantId());
         Account escrowAccount = accountRepository
                 .findFirstByAccountTypeAndStatusOrderByCreatedAtAsc(AccountType.ESCROW, AccountStatus.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("Conta sistêmica ESCROW ativa não encontrada."));

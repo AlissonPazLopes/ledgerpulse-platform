@@ -138,6 +138,14 @@ public class Account {
         return status == AccountStatus.ACTIVE;
     }
 
+    public void updateStatus(AccountStatus newStatus) {
+        if (newStatus == null) {
+            throw new DomainValidationException("Status da conta é obrigatório.");
+        }
+        this.status = newStatus;
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() {
         return id;
     }

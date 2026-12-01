@@ -1,5 +1,6 @@
 package dev.ledgerpulse.core.auth.service;
 
+import dev.ledgerpulse.core.audit.service.OperatorAuditService;
 import dev.ledgerpulse.core.auth.api.CreateMerchantRequest;
 import dev.ledgerpulse.core.auth.api.CreateMerchantResponse;
 import dev.ledgerpulse.core.auth.api.MerchantAdminResponse;
@@ -28,7 +29,9 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -39,15 +42,18 @@ public class AdminMerchantService {
 
     private final MerchantRepository merchantRepository;
     private final AccountRepository accountRepository;
+    private final OperatorAuditService operatorAuditService;
     private final LedgerCoreMetrics metrics;
 
     public AdminMerchantService(
             MerchantRepository merchantRepository,
             AccountRepository accountRepository,
+            OperatorAuditService operatorAuditService,
             LedgerCoreMetrics metrics
     ) {
         this.merchantRepository = merchantRepository;
         this.accountRepository = accountRepository;
+        this.operatorAuditService = operatorAuditService;
         this.metrics = metrics;
     }
 
@@ -67,6 +73,11 @@ public class AdminMerchantService {
 
     @Transactional
     public CreateMerchantResponse createMerchant(CreateMerchantRequest request) {
+        return createMerchant(request, null);
+    }
+
+    @Transactional
+    public CreateMerchantResponse createMerchant(CreateMerchantRequest request, String correlationId) {
         String trimmedName = request.name() == null ? "" : request.name().trim();
         if (trimmedName.length() < 3 || trimmedName.length() > 160) {
             throw new DomainValidationException("name deve ter entre 3 e 160 caracteres úteis.");
@@ -92,6 +103,20 @@ public class AdminMerchantService {
                 AccountStatus.ACTIVE
         ));
 
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("name", savedMerchant.getName());
+        details.put("defaultFeeBps", savedMerchant.getDefaultFeeBps());
+        details.put("status", savedMerchant.getStatus().name());
+        details.put("primaryAccountId", primaryAccount.getId());
+        details.put("apiKeyFingerprint", savedMerchant.getApiKeyFingerprint());
+        operatorAuditService.recordAction(
+                "MERCHANT_CREATED",
+                "MERCHANT",
+                savedMerchant.getId(),
+                details,
+                correlationId
+        );
+
         return new CreateMerchantResponse(
                 savedMerchant.getId(),
                 savedMerchant.getName(),
@@ -106,25 +131,66 @@ public class AdminMerchantService {
 
     @Transactional
     public MerchantAdminResponse updateMerchantStatus(UUID merchantId, UpdateMerchantStatusRequest request) {
+        return updateMerchantStatus(merchantId, request, null);
+    }
+
+    @Transactional
+    public MerchantAdminResponse updateMerchantStatus(
+            UUID merchantId,
+            UpdateMerchantStatusRequest request,
+            String correlationId
+    ) {
         Merchant merchant = merchantRepository.findById(merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Merchant não encontrado: " + merchantId));
 
+        MerchantStatus previousStatus = merchant.getStatus();
         merchant.updateStatus(request.status());
         Merchant saved = merchantRepository.saveAndFlush(merchant);
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("name", saved.getName());
+        details.put("previousStatus", previousStatus.name());
+        details.put("newStatus", saved.getStatus().name());
+        operatorAuditService.recordAction(
+                "MERCHANT_STATUS_CHANGED",
+                "MERCHANT",
+                saved.getId(),
+                details,
+                correlationId
+        );
+
         return toAdminResponse(saved);
     }
 
     @Transactional
     public RotateMerchantApiKeyResponse rotateApiKey(UUID merchantId) {
+        return rotateApiKey(merchantId, null);
+    }
+
+    @Transactional
+    public RotateMerchantApiKeyResponse rotateApiKey(UUID merchantId, String correlationId) {
         Merchant merchant = merchantRepository.findById(merchantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Merchant não encontrado: " + merchantId));
 
+        String previousFingerprint = merchant.getApiKeyFingerprint();
         String rawApiKey = generateLiveApiKey();
         String newHash = ApiKeyHasher.sha256Hex(rawApiKey);
 
         merchant.rotateApiKeyHash(newHash);
         Merchant saved = merchantRepository.saveAndFlush(merchant);
         metrics.recordMerchantApiKeyRotation();
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("name", saved.getName());
+        details.put("previousFingerprint", previousFingerprint);
+        details.put("newFingerprint", saved.getApiKeyFingerprint());
+        operatorAuditService.recordAction(
+                "MERCHANT_API_KEY_ROTATED",
+                "MERCHANT",
+                saved.getId(),
+                details,
+                correlationId
+        );
 
         Instant rotatedAt = saved.getUpdatedAt() != null ? saved.getUpdatedAt() : Instant.now();
         return new RotateMerchantApiKeyResponse(
