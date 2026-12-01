@@ -238,15 +238,7 @@ public class RefundService {
         Account platformFeeAccount = accountRepository
                 .findFirstByAccountTypeAndStatusOrderByCreatedAtAsc(AccountType.PLATFORM_FEE, AccountStatus.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("Conta sistêmica PLATFORM_FEE ativa não encontrada."));
-        Account merchantAccount = accountRepository
-                .findFirstByMerchantIdAndAccountTypeAndStatusOrderByCreatedAtAsc(
-                        payment.getMerchantId(),
-                        AccountType.MERCHANT,
-                        AccountStatus.ACTIVE
-                )
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Conta MERCHANT ativa não encontrada para merchant: " + payment.getMerchantId()
-                ));
+        Account merchantAccount = accountRepository.requireActiveMerchantAccount(payment.getMerchantId());
 
         List<LedgerPostingCommand.LedgerLeg> legs = new ArrayList<>();
         legs.add(new LedgerPostingCommand.LedgerLeg(

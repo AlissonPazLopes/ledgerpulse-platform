@@ -57,7 +57,9 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/webhooks/endpoints",
+                                "/api/v1/webhooks/endpoints/*/stats",
                                 "/api/v1/webhooks/deliveries",
+                                "/api/v1/webhooks/deliveries/export.csv",
                                 "/api/v1/webhooks/summary",
                                 "/api/v1/sink/mode"
                         )

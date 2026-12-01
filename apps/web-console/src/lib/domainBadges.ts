@@ -5,6 +5,7 @@ import type {
   EntryDirection,
   LedgerReferenceType,
   MerchantStatus,
+  OutboxEventStatus,
   PaymentStatus,
   WebhookDeliveryStatus,
   WebhookEndpointStatus,
@@ -200,6 +201,24 @@ export const MERCHANT_STATUS_BADGE_MAP: Record<
   },
   SUSPENDED: {
     label: 'SUSPENDED',
+    badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  },
+};
+
+export const OUTBOX_EVENT_STATUS_BADGE_MAP: Record<
+  OutboxEventStatus,
+  { label: string; badgeClass: string }
+> = {
+  PENDING: {
+    label: 'PENDING',
+    badgeClass: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  },
+  PUBLISHED: {
+    label: 'PUBLISHED',
+    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  FAILED: {
+    label: 'FAILED',
     badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
   },
 };

@@ -17,6 +17,7 @@ vi.mock('../services/accountsService', () => ({
     listAccounts: vi.fn(),
     getAccountById: vi.fn(),
     createAccount: vi.fn(),
+    updateAccountStatus: vi.fn(),
     downloadAccountStatementCsv: vi.fn(),
   },
 }));
@@ -60,6 +61,20 @@ const RECIPIENT_ACC: Account = {
   pendingBalanceCents: 0,
   status: 'ACTIVE',
   version: 1,
+  createdAt: '2026-11-20T22:00:00Z',
+  updatedAt: '2026-11-30T19:00:00Z',
+};
+
+const SYSTEM_ESCROW_ACC: Account = {
+  id: '00000000-0000-4000-8000-000000000001',
+  merchantId: null,
+  accountType: 'ESCROW',
+  holderName: 'LedgerPulse System Escrow',
+  currency: 'BRL',
+  availableBalanceCents: -10000,
+  pendingBalanceCents: 0,
+  status: 'ACTIVE',
+  version: 3,
   createdAt: '2026-11-20T22:00:00Z',
   updatedAt: '2026-11-30T19:00:00Z',
 };
@@ -161,5 +176,75 @@ describe('AccountsPage', () => {
     });
 
     expect(await screen.findByText(/Transferência interna de/i)).toBeInTheDocument();
+  });
+
+  it('freezes and unfreezes MERCHANT/RECIPIENT accounts for ADMIN and hides action on systemic accounts', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(useAuth).mockReturnValue({
+      user: {
+        id: '99999999-1111-4111-8111-111111111111',
+        name: 'LedgerPulse Admin',
+        email: 'admin@ledgerpulse.dev',
+        role: 'ADMIN',
+      },
+      token: 'mock-jwt',
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    vi.mocked(accountsService.listAccounts).mockResolvedValue({
+      items: [MERCHANT_ACC, RECIPIENT_ACC, SYSTEM_ESCROW_ACC],
+      page: 0,
+      size: 20,
+      totalElements: 3,
+      totalPages: 1,
+    });
+
+    vi.mocked(accountsService.updateAccountStatus)
+      .mockResolvedValueOnce({
+        ...MERCHANT_ACC,
+        status: 'BLOCKED',
+        version: 3,
+      })
+      .mockResolvedValueOnce({
+        ...MERCHANT_ACC,
+        status: 'ACTIVE',
+        version: 4,
+      });
+
+    render(<AccountsPage />);
+
+    expect(await screen.findByText('LedgerPulse System Escrow')).toBeInTheDocument();
+
+    // Systemic ESCROW account must not expose freeze/unfreeze button
+    expect(
+      screen.queryByRole('button', { name: /Bloquear conta LedgerPulse System Escrow/i }),
+    ).not.toBeInTheDocument();
+
+    // Block MERCHANT account
+    await user.click(
+      screen.getByRole('button', { name: /Bloquear conta Acme Fintech Store Main/i }),
+    );
+    await waitFor(() => {
+      expect(accountsService.updateAccountStatus).toHaveBeenNthCalledWith(1, MERCHANT_ACC.id, {
+        status: 'BLOCKED',
+        reason: 'Bloqueio administrativo via console',
+      });
+    });
+    expect((await screen.findAllByText('BLOCKED')).length).toBeGreaterThanOrEqual(1);
+
+    // Reactivate MERCHANT account
+    await user.click(
+      screen.getByRole('button', { name: /Reativar conta Acme Fintech Store Main/i }),
+    );
+    await waitFor(() => {
+      expect(accountsService.updateAccountStatus).toHaveBeenNthCalledWith(2, MERCHANT_ACC.id, {
+        status: 'ACTIVE',
+        reason: 'Reativação administrativa via console',
+      });
+    });
   });
 });

@@ -2,7 +2,9 @@ package dev.ledgerpulse.core.auth.api;
 
 import dev.ledgerpulse.core.auth.domain.MerchantStatus;
 import dev.ledgerpulse.core.auth.service.AdminMerchantService;
+import dev.ledgerpulse.core.web.CorrelationIdFilter;
 import dev.ledgerpulse.core.web.PageResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -45,22 +47,33 @@ public class AdminMerchantController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('ADMIN')")
-    public CreateMerchantResponse createMerchant(@Valid @RequestBody CreateMerchantRequest request) {
-        return adminMerchantService.createMerchant(request);
+    public CreateMerchantResponse createMerchant(
+            @Valid @RequestBody CreateMerchantRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        return adminMerchantService.createMerchant(request, CorrelationIdFilter.resolveCorrelationId(httpRequest));
     }
 
     @PatchMapping("/{merchantId}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public MerchantAdminResponse updateMerchantStatus(
             @PathVariable UUID merchantId,
-            @Valid @RequestBody UpdateMerchantStatusRequest request
+            @Valid @RequestBody UpdateMerchantStatusRequest request,
+            HttpServletRequest httpRequest
     ) {
-        return adminMerchantService.updateMerchantStatus(merchantId, request);
+        return adminMerchantService.updateMerchantStatus(
+                merchantId,
+                request,
+                CorrelationIdFilter.resolveCorrelationId(httpRequest)
+        );
     }
 
     @PostMapping("/{merchantId}/rotate-api-key")
     @PreAuthorize("hasRole('ADMIN')")
-    public RotateMerchantApiKeyResponse rotateApiKey(@PathVariable UUID merchantId) {
-        return adminMerchantService.rotateApiKey(merchantId);
+    public RotateMerchantApiKeyResponse rotateApiKey(
+            @PathVariable UUID merchantId,
+            HttpServletRequest httpRequest
+    ) {
+        return adminMerchantService.rotateApiKey(merchantId, CorrelationIdFilter.resolveCorrelationId(httpRequest));
     }
 }

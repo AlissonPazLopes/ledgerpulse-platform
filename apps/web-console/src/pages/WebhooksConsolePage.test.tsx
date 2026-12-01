@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +23,8 @@ vi.mock('../services/webhooksService', () => ({
     updateSinkMode: vi.fn(),
     testPingEndpoint: vi.fn(),
     getWebhookSummary: vi.fn(),
+    getEndpointStats: vi.fn(),
+    downloadDeliveriesCsv: vi.fn(),
   },
 }));
 
@@ -284,5 +286,61 @@ describe('WebhooksConsolePage', () => {
 
     expect(await screen.findByText(/Ping entregue · HTTP 200/i)).toBeInTheDocument();
     expect(screen.getByText('14 ms')).toBeInTheDocument();
+  });
+
+  it('exports filtered deliveries CSV and loads per-endpoint delivery statistics', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(webhooksService.downloadDeliveriesCsv).mockResolvedValue(
+      new Blob(['deliveryId,eventId\n'], { type: 'text/csv' }),
+    );
+
+    vi.mocked(webhooksService.getEndpointStats).mockResolvedValue({
+      endpointId: SAMPLE_ENDPOINT.id,
+      merchantId: SAMPLE_ENDPOINT.merchantId,
+      status: 'ACTIVE',
+      totalDeliveries: 20,
+      deliveredCount: 19,
+      pendingCount: 0,
+      retryingCount: 0,
+      dlqCount: 1,
+      successRatePercent: 95.0,
+      averageLatencyMs: 14.2,
+      lastDeliveredAt: '2026-12-01T11:30:00Z',
+    });
+
+    render(<WebhooksConsolePage />);
+
+    expect(await screen.findByText('whsec_****2026')).toBeInTheDocument();
+
+    // Select DLQ tab and export CSV with active filters
+    await user.click(screen.getByRole('tab', { name: 'DLQ' }));
+    await user.click(screen.getByRole('button', { name: /Exportar Entregas CSV/i }));
+
+    await waitFor(() => {
+      expect(webhooksService.downloadDeliveriesCsv).toHaveBeenCalledWith({
+        status: 'DLQ',
+        merchantId: '',
+        eventType: '',
+      });
+    });
+    expect(
+      await screen.findByText('ledgerpulse-webhook-deliveries.csv'),
+    ).toBeInTheDocument();
+
+    // Load endpoint stats
+    await user.click(screen.getByRole('button', { name: /Ver Stats/i }));
+    await waitFor(() => {
+      expect(webhooksService.getEndpointStats).toHaveBeenCalledWith(SAMPLE_ENDPOINT.id);
+    });
+
+    const statsHeading = await screen.findByText('Estatísticas do Endpoint');
+    const statsPanel = statsHeading.closest('div')?.parentElement;
+    expect(statsPanel).not.toBeNull();
+    const stats = within(statsPanel!);
+    expect(stats.getByText('20')).toBeInTheDocument();
+    expect(stats.getByText('95.0%')).toBeInTheDocument();
+    expect(stats.getByText('1')).toBeInTheDocument();
+    expect(stats.getByText('14.2 ms')).toBeInTheDocument();
   });
 });

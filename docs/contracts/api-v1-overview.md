@@ -1,6 +1,6 @@
 # 🌐 Contratos REST v1 (`api-v1-overview.md`)
 
-> **Versão do Contrato:** `v1.3-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes/Webhook Lifecycle/Risk Batch `v1.2` + Transfers/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary `v1.3` congelados)  
+> **Versão do Contrato:** `v1.4-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes/Webhook Lifecycle/Risk Batch `v1.2` + Transfers/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary `v1.3` + Audit Logs/Account Freeze/Outbox Ops/Risk Simulate Thresholds/Webhook Export & Endpoint Stats `v1.4` congelados)  
 > **Especificação OpenAPI (`ledger-core-api`):** [openapi-ledger-core-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-ledger-core-v1.yaml)  
 > **Especificação OpenAPI (`risk-engine-ai`):** [openapi-risk-engine-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-risk-engine-v1.yaml)  
 > **Especificação OpenAPI (`webhook-dispatcher`):** [openapi-webhook-dispatcher-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-webhook-dispatcher-v1.yaml)  
@@ -22,7 +22,7 @@
    - Taxas percentuais e percentuais de split em *basis points* inteiros (`defaultFeeBps`, `percentageBps`, ex.: `250` = `2.50%`, `2000` = `20.00%`).
 3. **Convenções de Naming e Transporte (Congeladas):**
    - **Serviços Java (`ledger-core-api` e `webhook-dispatcher`):** todos os payloads JSON usam **`camelCase`** (`amountCents`, `platformFeeCents`, `accessToken`, `totalElements`).
-   - **Serviço Python (`risk-engine-ai`):** os contratos de avaliação `POST /v1/risk/evaluate`, `POST /v1/risk/evaluate/batch`, `POST /v1/risk/explain` e o catálogo `GET /v1/risk/rules` usam **`snake_case`** (`payment_id`, `merchant_id`, `payer_id`, `amount_cents`, `payment_method`, `ip_country`, `velocity_1h`, `hour_of_day`, `account_age_days`, `risk_score`, `reason_codes`, `model_version`, `review_threshold`, `block_threshold`), com mapeamento explícito no cliente HTTP do `ledger-core-api`.
+   - **Serviço Python (`risk-engine-ai`):** os contratos de avaliação `POST /v1/risk/evaluate`, `POST /v1/risk/evaluate/batch`, `POST /v1/risk/explain`, `POST /v1/risk/simulate-thresholds` e o catálogo `GET /v1/risk/rules` usam **`snake_case`** (`payment_id`, `merchant_id`, `payer_id`, `amount_cents`, `payment_method`, `ip_country`, `velocity_1h`, `hour_of_day`, `account_age_days`, `risk_score`, `reason_codes`, `model_version`, `review_threshold`, `block_threshold`), com mapeamento explícito no cliente HTTP do `ledger-core-api`.
    - **Replay de DLQ (`webhook-dispatcher`):** o identificador de rota oficial é **`{deliveryId}`** (`POST /api/v1/webhooks/dlq/{deliveryId}/replay`).
    - **Stream SSE (`GET /api/v1/stream/events`):** o `web-console` deve consumir o stream via `fetch()` + `ReadableStream` enviando o header `Authorization: Bearer <jwt>` (pois a API `EventSource` nativa do browser não suporta headers de autenticação customizados).
 4. **Datas e Identificadores:**
@@ -133,10 +133,17 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 | **Admin Merchants** | `v1.3` | `POST /api/v1/admin/merchants` | JWT (`ADMIN`) | Cria merchant, provisiona conta `MERCHANT` BRL e gera `lp_live_<48 hex>` (*one-time reveal*). |
 | **Admin Merchants** | `v1.3` | `PATCH /api/v1/admin/merchants/{merchantId}/status` | JWT (`ADMIN`) | Alterna status do merchant (`ACTIVE` ↔ `SUSPENDED`). |
 | **Admin Merchants** | `v1.3` | `POST /api/v1/admin/merchants/{merchantId}/rotate-api-key` | JWT (`ADMIN`) | Rotaciona `X-API-Key` (`lp_live_<48 hex>`, *one-time reveal*) e incrementa métrica. |
+| **Admin Audit** | `v1.4` | `GET /api/v1/admin/audit-logs` | JWT (`ADMIN`/`ANALYST`) | Lista trilha imutável de auditoria de operadores (`VIEWER`/`MERCHANT` → `403`). |
+| **Admin Audit** | `v1.4` | `GET /api/v1/admin/audit-logs/export.csv` | JWT (`ADMIN`/`ANALYST`) | Exporta trilha imutável de auditoria em `text/csv; charset=UTF-8`. |
+| **Admin Outbox** | `v1.4` | `GET /api/v1/admin/outbox/summary` | JWT (`ADMIN`/`ANALYST`) | Totais consolidados do Outbox (`total`, `PENDING`, `PUBLISHED`, `FAILED`). |
+| **Admin Outbox** | `v1.4` | `GET /api/v1/admin/outbox/events` | JWT (`ADMIN`/`ANALYST`) | Lista eventos do Outbox paginados com filtros (`status`, `eventType`, `aggregateType`). |
+| **Admin Outbox** | `v1.4` | `POST /api/v1/admin/outbox/events/{eventId}/requeue` | JWT (`ADMIN`) | Reenfileira evento `FAILED` → `PENDING`, zera `attempts` e audita (`409` se != `FAILED`). |
+| **Admin Outbox** | `v1.4` | `POST /api/v1/admin/outbox/requeue-failed` | JWT (`ADMIN`) | Reenfileira em lote até `100` eventos em `FAILED` para `PENDING` e audita. |
 | **Merchants** | `S1` | `GET /api/v1/merchants/me` | `X-API-Key` | Retorna dados do merchant autenticado via API Key. |
 | **Accounts** | `S2` | `POST /api/v1/accounts` | JWT (`ADMIN`) | Cria conta (`MERCHANT`, `PLATFORM_FEE`, `ESCROW`, `RECIPIENT`) com saldo inicial `0`. |
 | **Accounts** | `S2` | `GET /api/v1/accounts` | JWT | Lista contas paginadas com saldos em centavos (`availableBalanceCents`, `pendingBalanceCents`). |
 | **Accounts** | `S2` | `GET /api/v1/accounts/{id}` | JWT | Detalhes da conta e `version` de concorrência otimista. |
+| **Accounts** | `v1.4` | `PATCH /api/v1/accounts/{id}/status` | JWT (`ADMIN`) | Congela/desbloqueia conta (`ACTIVE` ↔ `BLOCKED`), grava auditoria e SSE `account.status_changed`. |
 | **Accounts** | `v1.3` | `GET /api/v1/accounts/{id}/statement.csv` | JWT | Exporta extrato contábil completo da conta em `text/csv; charset=UTF-8`. |
 | **Ledger** | `S2` | `GET /api/v1/ledger/transactions` | JWT | Lista transações contábeis paginadas com filtros. |
 | **Ledger** | `S2` | `GET /api/v1/ledger/transactions/{id}` | JWT | Detalha todas as `ledger_entries` (`DEBIT`/`CREDIT`) provando balanço zerado. |
@@ -165,7 +172,7 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 
 ---
 
-## 4. Payloads JSON Congelados — `v1.0`, `v1.1`, `v1.2` & `v1.3` (`ledger-core-api`)
+## 4. Payloads JSON Congelados — `v1.0`, `v1.1`, `v1.2`, `v1.3` & `v1.4` (`ledger-core-api`)
 
 > Os contratos detalhados abaixo correspondem ao arquivo OpenAPI [openapi-ledger-core-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-ledger-core-v1.yaml).
 
@@ -570,7 +577,7 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 ### 4.12 `GET /api/v1/stream/events` (JWT, `Content-Type: text/event-stream`)
 
 - O `web-console` consome este endpoint via `fetch()` + `ReadableStream` enviando `Authorization: Bearer <jwt>`.
-- **Eventos suportados (`event:`):** `connected`, `heartbeat`, `payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `payout.settled`, `dispute.opened`, `dispute.resolved`, `transfer.completed`, `risk.feedback.recorded`, `reconciliation.completed`.
+- **Eventos suportados (`event:`):** `connected`, `heartbeat`, `payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `payout.settled`, `dispute.opened`, `dispute.resolved`, `transfer.completed`, `account.status_changed`, `risk.feedback.recorded`, `reconciliation.completed`.
 
 **Payload `data` para `connected` e `heartbeat`:**
 ```json
@@ -582,7 +589,7 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 ```
 *(Em `heartbeat`, `eventType` é `"heartbeat"` e `message` ex.: `"keepalive"`.)*
 
-**Payload `data` para eventos de domínio (`payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `payout.settled`, `dispute.opened`, `dispute.resolved`, `transfer.completed`, `risk.feedback.recorded`, `reconciliation.completed`):**
+**Payload `data` para eventos de domínio (`payment.settled`, `payment.manual_review_required`, `payment.declined`, `payment.refunded`, `payout.settled`, `dispute.opened`, `dispute.resolved`, `transfer.completed`, `account.status_changed`, `risk.feedback.recorded`, `reconciliation.completed`):**
 ```json
 {
   "eventId": "c7a615f1-82b3-4e11-9c2a-5d2d1b63e701",
@@ -1049,9 +1056,121 @@ entryId,transactionId,createdAt,referenceType,referenceId,direction,amountCents,
 }
 ```
 
+### 4.24 Trilha Imutável de Auditoria & Export CSV (`v1.4`)
+
+#### `GET /api/v1/admin/audit-logs` (JWT `ADMIN` ou `ANALYST`; `VIEWER` e `X-API-Key` → `403 Forbidden`)
+- Lista registros *append-only* da tabela `ledger_core.operator_audit_logs` ordenados por `createdAt DESC`.
+- **Query params opcionais:** `page` (`0`), `size` (`20`), `action` (`string`), `resourceType` (`string`), `actorEmail` (`string`).
+- **Response `200 OK` (`PageResponse` de `OperatorAuditLogResponse`):**
+```json
+{
+  "items": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440100",
+      "actorUserId": "11111111-1111-4111-8111-111111111111",
+      "actorEmail": "admin@ledgerpulse.dev",
+      "actorRole": "ADMIN",
+      "action": "ACCOUNT_STATUS_CHANGED",
+      "resourceType": "ACCOUNT",
+      "resourceId": "22222222-2222-4222-8222-222222222222",
+      "detailsJson": "{\"previousStatus\":\"ACTIVE\",\"newStatus\":\"BLOCKED\",\"reason\":\"Revisao preventiva\"}",
+      "correlationId": "4f3c9f62-8b9a-4f3b-9d1a-0192837465ab",
+      "createdAt": "2026-12-01T10:15:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+#### `GET /api/v1/admin/audit-logs/export.csv` (JWT `ADMIN` ou `ANALYST`; `VIEWER` e `X-API-Key` → `403 Forbidden`)
+- Aceita os mesmos filtros opcionais `action`, `resourceType` e `actorEmail`.
+- **Response `200 OK`:**
+  - `Content-Type: text/csv; charset=UTF-8`
+  - `Content-Disposition: attachment; filename="ledgerpulse-operator-audit-logs.csv"`
+  - **Cabeçalho CSV exato:**
+```csv
+id,createdAt,actorUserId,actorEmail,actorRole,action,resourceType,resourceId,correlationId,detailsJson
+```
+
+### 4.25 Bloqueio / Desbloqueio Administrativo de Contas (`v1.4`)
+
+#### `PATCH /api/v1/accounts/{id}/status` (JWT `ADMIN` exclusivo; `ANALYST`, `VIEWER` e `X-API-Key` → `403 Forbidden`)
+- Retorna `404 Not Found` (`resource-not-found`) se a conta não existir.
+- Retorna `400 Bad Request` (`validation-error`) se houver tentativa de alterar status de contas sistêmicas (`ESCROW` ou `PLATFORM_FEE`).
+- Grava registro em `operator_audit_logs` (`action = "ACCOUNT_STATUS_CHANGED"`), publica evento SSE **`account.status_changed`** pós-commit e incrementa **`ledger_account_status_changes_total{status="<status>"}`**.
+
+**Request (`UpdateAccountStatusRequest`):**
+```json
+{
+  "status": "BLOCKED",
+  "reason": "Revisao preventiva de compliance"
+}
+```
+- **Response `200 OK`:** retorna `AccountResponse`.
+
+### 4.26 Operação & Replay do Outbox Transacional (`v1.4`)
+
+#### `GET /api/v1/admin/outbox/summary` (JWT `ADMIN` ou `ANALYST`; `VIEWER` e `X-API-Key` → `403 Forbidden`)
+**Response `200 OK` (`OutboxSummaryResponse`):**
+```json
+{
+  "totalEvents": 42,
+  "pendingCount": 1,
+  "publishedCount": 39,
+  "failedCount": 2
+}
+```
+
+#### `GET /api/v1/admin/outbox/events` (JWT `ADMIN` ou `ANALYST`; `VIEWER` e `X-API-Key` → `403 Forbidden`)
+- **Query params opcionais:** `page` (`0`), `size` (`20`), `status` (`"PENDING"` | `"PUBLISHED"` | `"FAILED"`), `eventType` (`string`), `aggregateType` (`string`).
+- **Response `200 OK` (`PageResponse` de `OutboxEventResponse`):**
+```json
+{
+  "items": [
+    {
+      "id": "9f8e7d6c-5b4a-3210-fedc-ba9876543210",
+      "aggregateType": "PAYMENT",
+      "aggregateId": "e1d2c3b4-5a6b-4c7d-8e9f-001122334455",
+      "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+      "eventType": "payment.settled",
+      "correlationId": "4f3c9f62-8b9a-4f3b-9d1a-0192837465ab",
+      "status": "FAILED",
+      "attempts": 5,
+      "lastError": "Broker connection refused",
+      "createdAt": "2026-12-01T09:50:00Z",
+      "publishedAt": null
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+#### `POST /api/v1/admin/outbox/events/{eventId}/requeue` (JWT `ADMIN` exclusivo; `ANALYST`/`VIEWER`/`X-API-Key` → `403 Forbidden`)
+- Se `eventId` não existir → `404 Not Found` (`resource-not-found`).
+- Se `status != "FAILED"` → `409 Conflict` (`invalid-payment-state`).
+- Reseta o evento para `status = "PENDING"`, `attempts = 0`, `lastError = null`, `publishedAt = null`, grava auditoria (`action = "OUTBOX_EVENT_REQUEUED"`), incrementa `ledger_outbox_requeues_total{mode="single"}` e retorna `200 OK` (`OutboxEventResponse`).
+
+#### `POST /api/v1/admin/outbox/requeue-failed` (JWT `ADMIN` exclusivo; `ANALYST`/`VIEWER`/`X-API-Key` → `403 Forbidden`)
+- Reenfileira em lote até `100` eventos atualmente em `"FAILED"` para `"PENDING"`, grava auditoria (`action = "OUTBOX_FAILED_REQUEUED"`), incrementa `ledger_outbox_requeues_total{mode="batch"}` pela quantidade reenfileirada e retorna `200 OK` (`OutboxBatchRequeueResponse`):
+```json
+{
+  "requeuedCount": 2,
+  "eventIds": [
+    "9f8e7d6c-5b4a-3210-fedc-ba9876543210",
+    "8e7d6c5b-4a32-10fe-dcba-987654321098"
+  ]
+}
+```
+
 ---
 
-## 5. Contratos JSON Congelados — `risk-engine-ai` (`:8001`) — Semana 3, `v1.2` & `v1.3`
+## 5. Contratos JSON Congelados — `risk-engine-ai` (`:8001`) — Semana 3, `v1.2`, `v1.3` & `v1.4`
 
 > **Especificação OpenAPI (`risk-engine-ai`):** [openapi-risk-engine-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-risk-engine-v1.yaml)  
 > **Fixture de Contrato Cruzado:** [risk-evaluate-contract.json](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/contract-samples/risk-evaluate-contract.json)  
@@ -1079,6 +1198,7 @@ entryId,transactionId,createdAt,referenceType,referenceId,direction,amountCents,
 | `GET /v1/risk/rules` | `v1.2` | Expõe catálogo oficial de regras determinísticas, pesos e thresholds em `snake_case`. | `200 OK` |
 | `POST /v1/risk/evaluate/batch` | `v1.2` | Avalia risco em lote (`1..50` itens) retornando resumo estatístico e decisões em `snake_case`. | `200 OK` |
 | `POST /v1/risk/explain` | `v1.3` | Avalia pagamento e retorna decomposição completa (RF, IsolationForest, regras e features) em `snake_case`. | `200 OK` |
+| `POST /v1/risk/simulate-thresholds` | `v1.4` | Simula impacto *what-if* de novos thresholds de `REVIEW` e `BLOCK` em um lote (`1..50` itens) em `snake_case`. | `200 OK` |
 | `GET /metrics` | `v1.0` | Métricas Prometheus/OpenMetrics do serviço Python. | `200 OK` |
 
 #### `GET /health` (`200 OK`)
@@ -1319,12 +1439,80 @@ Reflete os thresholds e regras determinísticas de `app/config.py` e `app/scorin
 }
 ```
 
+### 5.5 Simulação *What-If* de Thresholds (`v1.4` · `POST /v1/risk/simulate-thresholds` em `snake_case`)
+
+- **Request (`RiskThresholdSimulationRequest`, `X-Correlation-Id` opcional):**
+  - `items`: lista de `1` a `50` itens `RiskEvaluateRequest` (validação estrita de centavos inteiros `amount_cents > 0`).
+  - `review_threshold`: inteiro estrito `1..98` (rejeita `float`/`bool` com `422 Unprocessable Entity`).
+  - `block_threshold`: inteiro estrito `2..99`, exigindo `block_threshold > review_threshold` (caso contrário `422 Unprocessable Entity`).
+- Incrementa contador Prometheus **`risk_threshold_simulations_total`** em `/metrics`.
+
+**Request (`RiskThresholdSimulationRequest`):**
+```json
+{
+  "review_threshold": 35,
+  "block_threshold": 65,
+  "items": [
+    {
+      "payment_id": "e1d2c3b4-5a6b-4c7d-8e9f-001122334455",
+      "merchant_id": "7b92c3e0-1f42-4876-a1e2-901283471234",
+      "payer_id": "payer-98765",
+      "amount_cents": 15000,
+      "payment_method": "CARD",
+      "ip_country": "BR",
+      "velocity_1h": 1,
+      "hour_of_day": 14,
+      "account_age_days": 180
+    },
+    {
+      "payment_id": "f2e3d4c5-6b7c-4d8e-9f0a-112233445566",
+      "merchant_id": "7b92c3e0-1f42-4876-a1e2-901283471234",
+      "payer_id": "payer-risk-02",
+      "amount_cents": 65000,
+      "payment_method": "CARD",
+      "ip_country": "BR",
+      "velocity_1h": 2,
+      "hour_of_day": 3,
+      "account_age_days": 45
+    }
+  ]
+}
+```
+
+**Response `200 OK` (`RiskThresholdSimulationResponse`):**
+```json
+{
+  "total": 2,
+  "model_version": "v1.0.0",
+  "current_policy": {
+    "review_threshold": 45,
+    "block_threshold": 75,
+    "approve_count": 1,
+    "review_count": 1,
+    "block_count": 0
+  },
+  "candidate_policy": {
+    "review_threshold": 35,
+    "block_threshold": 65,
+    "approve_count": 1,
+    "review_count": 0,
+    "block_count": 1
+  },
+  "delta": {
+    "approve_delta": 0,
+    "review_delta": -1,
+    "block_delta": 1
+  },
+  "changed_decisions_count": 1
+}
+```
+
 ---
 
-## 6. Contratos JSON Congelados — `webhook-dispatcher` (`:8082`) — Semana 4, `v1.2` & `v1.3`
+## 6. Contratos JSON Congelados — `webhook-dispatcher` (`:8082`) — Semana 4, `v1.2`, `v1.3` & `v1.4`
 
 > **Especificação OpenAPI (`webhook-dispatcher`):** [openapi-webhook-dispatcher-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-webhook-dispatcher-v1.yaml)  
-> **Regra de Naming e Segurança:** todos os JSONs em **`camelCase`**, erros em RFC 7807 `ProblemDetail` (`application/problem+json`), parâmetro de rota oficial **`{deliveryId}`** para replay individual de DLQ (`{endpointId}` para lifecycle/rotação/`test-ping`) e **proibição de expor o `secret` em texto puro** em `GET`/`POST /endpoints` (apenas `secretPreview`). **Exceção explícita (`one-time reveal`):** `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` exibe o novo `signingSecret` recém-gerado (`whsec_<64 hex>`) uma única vez na resposta da rotação administrativa.
+> **Regra de Naming e Segurança:** todos os JSONs em **`camelCase`**, erros em RFC 7807 `ProblemDetail` (`application/problem+json`), parâmetro de rota oficial **`{deliveryId}`** para replay individual de DLQ (`{endpointId}` para lifecycle/rotação/`test-ping`/`stats`) e **proibição de expor o `secret` em texto puro** em `GET`/`POST /endpoints` (apenas `secretPreview`). **Exceção explícita (`one-time reveal`):** `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` exibe o novo `signingSecret` recém-gerado (`whsec_<64 hex>`) uma única vez na resposta da rotação administrativa.
 
 ### 6.1 Mapa de Endpoints — `webhook-dispatcher`
 
@@ -1336,7 +1524,9 @@ Reflete os thresholds e regras determinísticas de `app/config.py` e `app/scorin
 | `PATCH /api/v1/webhooks/endpoints/{endpointId}/status` | JWT (`ADMIN`) | Alterna status operacional de um endpoint entre `ACTIVE` e `PAUSED` (`v1.2`). |
 | `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` | JWT (`ADMIN`) | Rotaciona o segredo HMAC via `SecureRandom` (`whsec_<64 hex>`) com *one-time reveal* do `signingSecret` (`v1.2`). |
 | `POST /api/v1/webhooks/endpoints/{endpointId}/test-ping` | JWT (`ADMIN`/`ANALYST`) | Envia HTTP POST sintético assinado via HMAC (`eventType = "webhook.ping"`) em Virtual Thread sem gravar delivery/DLQ (`v1.3`). |
+| `GET /api/v1/webhooks/endpoints/{endpointId}/stats` | JWT | Retorna métricas agregadas e latência média das entregas de um endpoint (`404` se inexistente) (`v1.4`). |
 | `GET /api/v1/webhooks/deliveries` | JWT | Lista entregas paginadas (`PageResponse`) com histórico detalhado de `attempts`, latência, status HTTP e assinatura HMAC. |
+| `GET /api/v1/webhooks/deliveries/export.csv` | JWT | Exporta histórico de entregas em `text/csv; charset=UTF-8` com filtros opcionais (`status`, `merchantId`, `eventType`) (`v1.4`). |
 | `GET /api/v1/webhooks/summary` | JWT | Retorna contadores consolidados de endpoints, entregas por status e latência média (`v1.3`). |
 | `POST /api/v1/webhooks/dlq/{deliveryId}/replay` | JWT (`ADMIN`/`ANALYST`) | Reenfileira/executa replay imediato de uma entrega em estado `DLQ` (`409 invalid-delivery-state` caso não esteja em `DLQ`, `404` se inexistente). |
 | `POST /api/v1/webhooks/dlq/replay-batch` | JWT (`ADMIN`/`ANALYST`) | Executa replay em lote (até `limit` `1..100`, default `25`) de entregas em estado `DLQ` (`v1.2`). |
@@ -1647,5 +1837,37 @@ Recebe o payload JSON do evento assinado com os headers `X-LedgerPulse-Signature
   "retryingCount": 1,
   "dlqCount": 3,
   "averageLatencyMs": 16.4
+}
+```
+
+### 6.9 Exportação CSV de Entregas & Estatísticas por Endpoint (`v1.4`)
+
+#### `GET /api/v1/webhooks/deliveries/export.csv` (JWT autenticado)
+- **Query params opcionais:** `status` (`PENDING` | `RETRYING` | `DELIVERED` | `DLQ`), `merchantId` (`UUID`), `eventType` (`string`).
+- **Response `200 OK`:**
+  - `Content-Type: text/csv; charset=UTF-8`
+  - `Content-Disposition: attachment; filename="ledgerpulse-webhook-deliveries.csv"`
+  - **Cabeçalho CSV exato:**
+```csv
+deliveryId,eventId,eventType,merchantId,endpointId,status,attemptCount,maxAttempts,lastHttpStatus,lastLatencyMs,correlationId,createdAt,deliveredAt
+```
+
+#### `GET /api/v1/webhooks/endpoints/{endpointId}/stats` (JWT autenticado; `404 resource-not-found` se inexistente)
+- Consolida entregas, taxa de sucesso (`successRatePercent`, `0.0..100.0`) e latência média (`averageLatencyMs`, métrica operacional em ms não monetária) de um endpoint específico.
+
+**Response `200 OK` (`WebhookEndpointStatsResponse`):**
+```json
+{
+  "endpointId": "33333333-3333-4333-8333-333333333333",
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "status": "ACTIVE",
+  "totalDeliveries": 20,
+  "deliveredCount": 19,
+  "pendingCount": 0,
+  "retryingCount": 0,
+  "dlqCount": 1,
+  "successRatePercent": 95.0,
+  "averageLatencyMs": 14.2,
+  "lastDeliveredAt": "2026-12-01T11:30:00Z"
 }
 ```

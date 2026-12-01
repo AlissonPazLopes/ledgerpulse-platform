@@ -8,13 +8,18 @@ from app.config import ALGORITHM_NAME, BLOCK_THRESHOLD, REVIEW_THRESHOLD
 from app.ml.model_loader import load_model_bundle
 from app.schemas import (
     ModelInfoResponse,
+    PolicyThresholdDelta,
+    PolicyThresholdDistribution,
     RiskBatchEvaluateRequest,
     RiskBatchEvaluateResponse,
+    RiskDecisionCode,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
     RiskExplainResponse,
     RiskHealthResponse,
     RiskRulesCatalogResponse,
+    RiskThresholdSimulationRequest,
+    RiskThresholdSimulationResponse,
 )
 from app.scoring.engine import explain_payment_risk, score_payment_risk
 from app.scoring.rules import get_rule_catalog
@@ -30,6 +35,7 @@ _DECISION_COUNTS: dict[str, int] = {
 }
 _BATCH_EVALUATION_COUNT = 0
 _EXPLAIN_COUNT = 0
+_THRESHOLD_SIMULATION_COUNT = 0
 _HISTOGRAM_BUCKETS: tuple[tuple[str, float], ...] = (
     ("0.005", 0.005),
     ("0.01", 0.01),
@@ -66,6 +72,24 @@ def _record_explain_metric() -> None:
     global _EXPLAIN_COUNT
     with _METRICS_LOCK:
         _EXPLAIN_COUNT += 1
+
+
+def _record_threshold_simulation_metric() -> None:
+    global _THRESHOLD_SIMULATION_COUNT
+    with _METRICS_LOCK:
+        _THRESHOLD_SIMULATION_COUNT += 1
+
+
+def _classify_score(
+    score: int,
+    review_threshold: int,
+    block_threshold: int,
+) -> RiskDecisionCode:
+    if score >= block_threshold:
+        return "BLOCK"
+    if score >= review_threshold:
+        return "REVIEW"
+    return "APPROVE"
 
 
 @router.get("/health", response_model=RiskHealthResponse, tags=["Health"])
@@ -189,6 +213,68 @@ def explain_risk(
     return result
 
 
+@router.post(
+    "/v1/risk/simulate-thresholds",
+    response_model=RiskThresholdSimulationResponse,
+    tags=["Risk"],
+)
+def simulate_thresholds(
+    payload: RiskThresholdSimulationRequest,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+) -> RiskThresholdSimulationResponse:
+    bundle = load_model_bundle()
+    current_counts: dict[RiskDecisionCode, int] = {"APPROVE": 0, "REVIEW": 0, "BLOCK": 0}
+    candidate_counts: dict[RiskDecisionCode, int] = {"APPROVE": 0, "REVIEW": 0, "BLOCK": 0}
+    changed_decisions_count = 0
+
+    for item in payload.items:
+        scored = score_payment_risk(item, bundle)
+        current_decision = _classify_score(scored.risk_score, REVIEW_THRESHOLD, BLOCK_THRESHOLD)
+        candidate_decision = _classify_score(
+            scored.risk_score,
+            payload.review_threshold,
+            payload.block_threshold,
+        )
+        current_counts[current_decision] += 1
+        candidate_counts[candidate_decision] += 1
+        if current_decision != candidate_decision:
+            changed_decisions_count += 1
+
+    _record_threshold_simulation_metric()
+    logger.info(
+        "Simulated thresholds review=%d block=%d total=%d changed=%d correlationId=%s",
+        payload.review_threshold,
+        payload.block_threshold,
+        len(payload.items),
+        changed_decisions_count,
+        x_correlation_id or "",
+    )
+    return RiskThresholdSimulationResponse(
+        total=len(payload.items),
+        model_version=str(bundle.metadata["modelVersion"]),
+        current_policy=PolicyThresholdDistribution(
+            review_threshold=REVIEW_THRESHOLD,
+            block_threshold=BLOCK_THRESHOLD,
+            approve_count=current_counts["APPROVE"],
+            review_count=current_counts["REVIEW"],
+            block_count=current_counts["BLOCK"],
+        ),
+        candidate_policy=PolicyThresholdDistribution(
+            review_threshold=payload.review_threshold,
+            block_threshold=payload.block_threshold,
+            approve_count=candidate_counts["APPROVE"],
+            review_count=candidate_counts["REVIEW"],
+            block_count=candidate_counts["BLOCK"],
+        ),
+        delta=PolicyThresholdDelta(
+            approve_delta=candidate_counts["APPROVE"] - current_counts["APPROVE"],
+            review_delta=candidate_counts["REVIEW"] - current_counts["REVIEW"],
+            block_delta=candidate_counts["BLOCK"] - current_counts["BLOCK"],
+        ),
+        changed_decisions_count=changed_decisions_count,
+    )
+
+
 @router.get("/metrics", tags=["Observability"])
 def get_metrics() -> Response:
     bundle = load_model_bundle()
@@ -196,6 +282,7 @@ def get_metrics() -> Response:
         counts = dict(_DECISION_COUNTS)
         batch_count = _BATCH_EVALUATION_COUNT
         explain_count = _EXPLAIN_COUNT
+        simulation_count = _THRESHOLD_SIMULATION_COUNT
         bucket_counts = dict(_LATENCY_BUCKET_COUNTS)
         latency_sum = _LATENCY_SUM_SECONDS
         latency_count = _LATENCY_COUNT
@@ -217,6 +304,9 @@ def get_metrics() -> Response:
         "# HELP risk_explain_total Total fraud risk explainability requests",
         "# TYPE risk_explain_total counter",
         f"risk_explain_total {explain_count}",
+        "# HELP risk_threshold_simulations_total Total what-if threshold simulation requests",
+        "# TYPE risk_threshold_simulations_total counter",
+        f"risk_threshold_simulations_total {simulation_count}",
         "# HELP risk_evaluation_latency_seconds Risk evaluation duration histogram",
         "# TYPE risk_evaluation_latency_seconds histogram",
     ])

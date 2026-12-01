@@ -105,6 +105,13 @@ public class OutboxEvent {
         }
     }
 
+    public void requeueForRetry() {
+        this.status = OutboxStatus.PENDING;
+        this.attempts = 0;
+        this.lastError = null;
+        this.publishedAt = null;
+    }
+
     public UUID getId() {
         return id;
     }

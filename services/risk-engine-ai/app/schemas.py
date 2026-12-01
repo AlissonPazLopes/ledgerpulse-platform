@@ -1,7 +1,7 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 PaymentMethodCode = Literal["CARD", "PIX", "BOLETO"]
 RiskDecisionCode = Literal["APPROVE", "REVIEW", "BLOCK"]
@@ -152,3 +152,50 @@ class RiskExplainResponse(BaseModel):
     deterministic_rules_boost: Annotated[int, Field(ge=0)]
     triggered_rules: list[TriggeredRuleDetail]
     feature_values: RiskExplainFeatureValues
+
+
+class PolicyThresholdDistribution(BaseModel):
+    review_threshold: Annotated[int, Field(ge=1, le=98)]
+    block_threshold: Annotated[int, Field(ge=2, le=99)]
+    approve_count: Annotated[int, Field(ge=0)]
+    review_count: Annotated[int, Field(ge=0)]
+    block_count: Annotated[int, Field(ge=0)]
+
+
+class PolicyThresholdDelta(BaseModel):
+    approve_delta: int
+    review_delta: int
+    block_delta: int
+
+
+class RiskThresholdSimulationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[RiskEvaluateRequest], Field(min_length=1, max_length=50)]
+    review_threshold: Annotated[int, Field(ge=1, le=98)]
+    block_threshold: Annotated[int, Field(ge=2, le=99)]
+
+    @field_validator("review_threshold", mode="before")
+    @classmethod
+    def validate_review_threshold_int(cls, value: Any) -> int:
+        return _require_strict_int(value, "review_threshold")
+
+    @field_validator("block_threshold", mode="before")
+    @classmethod
+    def validate_block_threshold_int(cls, value: Any) -> int:
+        return _require_strict_int(value, "block_threshold")
+
+    @model_validator(mode="after")
+    def validate_threshold_ordering(self) -> "RiskThresholdSimulationRequest":
+        if self.block_threshold <= self.review_threshold:
+            raise ValueError("block_threshold must be strictly greater than review_threshold")
+        return self
+
+
+class RiskThresholdSimulationResponse(BaseModel):
+    total: Annotated[int, Field(ge=1, le=50)]
+    model_version: str
+    current_policy: PolicyThresholdDistribution
+    candidate_policy: PolicyThresholdDistribution
+    delta: PolicyThresholdDelta
+    changed_decisions_count: Annotated[int, Field(ge=0)]

@@ -1,6 +1,7 @@
 package dev.ledgerpulse.core.observability;
 
 import dev.ledgerpulse.core.dispute.domain.DisputeReasonCode;
+import dev.ledgerpulse.core.ledger.domain.AccountStatus;
 import dev.ledgerpulse.core.ledger.domain.AccountType;
 import dev.ledgerpulse.core.payment.domain.PaymentMethod;
 import dev.ledgerpulse.core.payment.domain.PaymentStatus;
@@ -107,6 +108,26 @@ public class LedgerCoreMetrics {
                 .description("Total administrative merchant API key rotations")
                 .register(meterRegistry)
                 .increment();
+    }
+
+    public void recordAccountStatusChange(AccountStatus status) {
+        String statusTag = status != null ? status.name() : "UNKNOWN";
+        Counter.builder("ledger_account_status_changes_total")
+                .description("Total administrative account status changes by resulting status")
+                .tag("status", statusTag)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    public void recordOutboxRequeue(String mode, int count) {
+        String modeTag = mode != null ? mode : "unknown";
+        Counter counter = Counter.builder("ledger_outbox_requeues_total")
+                .description("Total failed transactional outbox events requeued for retry by mode")
+                .tag("mode", modeTag)
+                .register(meterRegistry);
+        if (count > 0) {
+            counter.increment(count);
+        }
     }
 
     public <T> T recordRiskEvaluation(Supplier<T> evaluation) {

@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Risk Engine AI
-  version: "1.3.0"
+  version: "1.4.0"
   description: >
     Contrato REST v1 oficial do microsserviço `risk-engine-ai` (Python 3.13/3.12 + FastAPI + Scikit-Learn).
-    Congelado para Semana 3 (`v1.0`), estendido na `v1.2` com catálogo de regras (`/v1/risk/rules`) e scoring em lote (`/v1/risk/evaluate/batch`) e na `v1.3` com explicabilidade detalhada (`/v1/risk/explain`) em `snake_case`.
+    Congelado para Semana 3 (`v1.0`), estendido na `v1.2` com catálogo de regras (`/v1/risk/rules`) e scoring em lote (`/v1/risk/evaluate/batch`), na `v1.3` com explicabilidade detalhada (`/v1/risk/explain`) e na `v1.4` com simulação what-if de thresholds (`/v1/risk/simulate-thresholds`) em `snake_case`.
     Invariante monetário: `amount_cents` é sempre representado em centavos inteiros (`int64`, `> 0`).
 servers:
   - url: http://localhost:8001
@@ -169,6 +169,45 @@ paths:
                 $ref: "#/components/schemas/HTTPValidationError"
         "500":
           description: Erro interno ao explicar avaliação de risco
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+  /v1/risk/simulate-thresholds:
+    post:
+      tags:
+        - Risk
+      summary: Simula impacto what-if de novos thresholds de REVIEW e BLOCK sobre um lote de pagamentos (`snake_case`, v1.4)
+      operationId: simulateRiskThresholds
+      parameters:
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          description: Identificador de correlação distribuída propagado pelo cliente ou gateway
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskThresholdSimulationRequest"
+      responses:
+        "200":
+          description: Distribuições comparativas atual vs candidata, deltas e total de decisões alteradas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskThresholdSimulationResponse"
+        "422":
+          description: Erro de validação Pydantic v2 (ex. block_threshold <= review_threshold, float/bool em threshold ou lote fora de 1..50)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+        "500":
+          description: Erro interno ao simular thresholds antifraude
           content:
             application/json:
               schema:
@@ -629,6 +668,117 @@ components:
             $ref: "#/components/schemas/TriggeredRuleDetail"
         feature_values:
           $ref: "#/components/schemas/RiskExplainFeatureValues"
+    PolicyThresholdDistribution:
+      type: object
+      required:
+        - review_threshold
+        - block_threshold
+        - approve_count
+        - review_count
+        - block_count
+      properties:
+        review_threshold:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 98
+          example: 45
+        block_threshold:
+          type: integer
+          format: int32
+          minimum: 2
+          maximum: 99
+          example: 75
+        approve_count:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 1
+        review_count:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 1
+        block_count:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 0
+    PolicyThresholdDelta:
+      type: object
+      required:
+        - approve_delta
+        - review_delta
+        - block_delta
+      properties:
+        approve_delta:
+          type: integer
+          format: int32
+          example: -1
+        review_delta:
+          type: integer
+          format: int32
+          example: 1
+        block_delta:
+          type: integer
+          format: int32
+          example: 0
+    RiskThresholdSimulationRequest:
+      type: object
+      required:
+        - items
+        - review_threshold
+        - block_threshold
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/RiskEvaluateRequest"
+        review_threshold:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 98
+          example: 35
+        block_threshold:
+          type: integer
+          format: int32
+          minimum: 2
+          maximum: 99
+          description: Limiar de bloqueio estritamente inteiro e maior que review_threshold (`block_threshold > review_threshold`)
+          example: 65
+    RiskThresholdSimulationResponse:
+      type: object
+      required:
+        - total
+        - model_version
+        - current_policy
+        - candidate_policy
+        - delta
+        - changed_decisions_count
+      properties:
+        total:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 50
+          example: 2
+        model_version:
+          type: string
+          example: v1.0.0
+        current_policy:
+          $ref: "#/components/schemas/PolicyThresholdDistribution"
+        candidate_policy:
+          $ref: "#/components/schemas/PolicyThresholdDistribution"
+        delta:
+          $ref: "#/components/schemas/PolicyThresholdDelta"
+        changed_decisions_count:
+          type: integer
+          format: int32
+          minimum: 0
+          example: 1
     ValidationErrorDetail:
       type: object
       required:
