@@ -1,8 +1,8 @@
 # 📌 Estado Compartilhado do Projeto (`ledgerpulse-platform`)
 
-> **Atualizado em:** 01/12/2026  
-> **Fase Atual:** `Release v1.4.0 Pronta — Auditoria de Operadores (V10), Account Freeze, Outbox Ops, Simulador de Thresholds & Webhook CSV/Stats (Branch feat/v1.4-audit-outbox-freeze-thresholds-csv com 10 commits locais)`  
-> **Próximo Marco:** **Revisão & Push `v1.4.0` (Sob Comando Explícito)** (Envio da branch `feat/v1.4-audit-outbox-freeze-thresholds-csv`, abertura do PR #10 contra `main` e validação no CI)
+> **Atualizado em:** 02/12/2026  
+> **Fase Atual:** `Release v1.5.0 Pronta — Payment Links (V11), Admin Operators & RBAC (/api/v1/admin/users), Risk Feature Drift Check & Webhook Event Subscriptions/Detail V2 (Branch feat/v1.5-payment-links-operator-rbac-risk-drift com 12 commits locais)`  
+> **Próximo Marco:** **Revisão & Push `v1.5.0` (Sob Comando Explícito)** (Envio da branch `feat/v1.5-payment-links-operator-rbac-risk-drift`, abertura do PR #11 contra `main` e validação no CI)
 
 ---
 
@@ -30,7 +30,8 @@
 | **Release v1.1.0** | `Pós-v1.0` | Payouts (`V7`, `MERCHANT_PAYOUT`, `payout.settled`), `/payments` + `RefundPaymentModal` + `CreatePayoutModal` e retry HTTP 429 do Maven no CI | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #7 merged) |
 | **Release v1.2.0** | `Pós-v1.1` | Disputes/Chargebacks (`V8`, `DISPUTE_*`), Risk Batch & Rules (`/v1/risk/evaluate/batch`, `/v1/risk/rules`), Webhook Lifecycle/HMAC Rotation/Batch DLQ Replay e Alertas SLO (`alerts.yml`) | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #8 merged) |
 | **Release v1.3.0** | `Pós-v1.2` | Transferências Internas (`V9`, `INTERNAL_TRANSFER`), Extrato CSV, Admin Merchants (`/api/v1/admin/merchants`), Explicabilidade `/v1/risk/explain` e Webhook Test Ping/Summary | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #9 merged) |
-| **Release v1.4.0** | `Pós-v1.3` | Auditoria Imutável (`V10`, `/api/v1/admin/audit-logs`), Bloqueio/Desbloqueio de Contas (`account.status_changed`), Outbox Ops (`/api/v1/admin/outbox/*`), `/v1/risk/simulate-thresholds`, Webhook CSV/Stats e Alertas/Grafana `17–18` | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch local `feat/v1.4-audit-outbox-freeze-thresholds-csv` (10 commits) |
+| **Release v1.4.0** | `Pós-v1.3` | Auditoria Imutável (`V10`, `/api/v1/admin/audit-logs`), Bloqueio/Desbloqueio de Contas (`account.status_changed`), Outbox Ops (`/api/v1/admin/outbox/*`), `/v1/risk/simulate-thresholds`, Webhook CSV/Stats e Alertas/Grafana `17–18` | `00`, `01`, `02`, `03`, `04` | ✅ Integrada em `main` (PR #10 merged) |
+| **Release v1.5.0** | `Pós-v1.4` | Payment Links (`V11`, `/api/v1/payment-links/**`), Gestão de Operadores & RBAC (`/api/v1/admin/users`), Detecção de Feature Drift (`/v1/risk/drift-check`), Assinaturas/Detalhe Webhook (`V2`) e Alertas/Grafana `19–20` | `00`, `01`, `02`, `03`, `04` | ✅ Pronta na branch local `feat/v1.5-payment-links-operator-rbac-risk-drift` (12 commits) |
 
 ---
 
@@ -43,6 +44,12 @@
 ---
 
 ## 4. 🔄 Último Handoff entre Chats
+
+- **02/12/2026 — Release `v1.5.0` Consolidada na Branch Local `feat/v1.5-payment-links-operator-rbac-risk-drift` (12 Commits):**
+  - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.5.0` em `docs/contracts/` (`api-v1-overview.md`, OpenAPI `1.5.0` dos 3 serviços, `ledgerpulse.postman_collection.json` `v1.5.0` com `16` pastas) e `docs/architecture/` (`01-modelo-dados-v1.md` `V11`, `02-modelo-dados-webhooks-v1.md` `V2`, `03-troubleshooting-e-operacao.md` alerta `RiskModelDriftHigh`).
+  - **Chat 02 (`dev-backend-ia`):** Implementou em `ledger-core-api` Payment Links (`V11__create_payment_links.sql`, `PaymentLink`, `PaymentLinkService` com delegação para `PaymentService.createPayment` e incremento condicional quando `!replayed`, `PaymentLinkController`, `ledger_payment_link_checkouts_total`) e Gestão de Operadores (`/api/v1/admin/users` `ADMIN`-only com BCrypt, proteção contra auto-rebaixamento/auto-inativação e auditoria); em `risk-engine-ai` o detector `POST /v1/risk/drift-check` (`app/ml/baseline.py` + `risk_drift_checks_total{severity}`); e em `webhook-dispatcher` `V2__add_endpoint_event_filters.sql`, filtragem de `subscribed_events` (`webhook_subscription_filtered_total`), `PUT /api/v1/webhooks/endpoints/{endpointId}/subscriptions` (`ADMIN`) e `GET /api/v1/webhooks/deliveries/{deliveryId}` (JWT). Verificação independente: `mvn -f services/ledger-core-api/pom.xml -B verify` (`65/65` Surefire; `LedgerCoreTestcontainersIT` `1/1 skipped` por Docker parado), `mvn -f services/webhook-dispatcher/pom.xml -B test` (`19/19`) e `risk-engine-ai` (`ruff` sem erros + `pytest` `20/20`).
+  - **Chat 03 (`dev-frontend-ux`):** Implementou `/payment-links` (`PaymentLinksPage` + `PaymentLinkCheckoutModal`), `/operators` (`OperatorsAdminPage` exclusivo `ADMIN`), editor de `subscribedEvents` e inspetor de detalhe de entrega em `WebhooksConsolePage`, além dos novos testes Vitest. Verificação independente: `npm --prefix apps/web-console test` (`16` arquivos / `34` testes), `typecheck` e `build` (`vite v6.4.6`, `2050` módulos).
+  - **Chat 04 (`devops-qa-guardiao`):** Adicionou a regra `RiskModelDriftHigh` em `infra/prometheus/alerts.yml`, painéis `19` e `20` em `infra/grafana/dashboards/ledgerpulse-overview.json` (`20` painéis) e atualizou o `README.md` para `v1.5.0` (`docker compose config --quiet`, `--self-test` dos scripts Python e validação JSON aprovados).
 
 - **01/12/2026 — Release `v1.4.0` Consolidada na Branch Local `feat/v1.4-audit-outbox-freeze-thresholds-csv` (10 Commits):**
   - **Chat 01 (`arquiteto-contratos`):** Congelou a especificação `v1.4.0` em `docs/contracts/` (`api-v1-overview.md` §§4.24–4.26/5.5/6.9/4.12, OpenAPI `1.4.0` dos 3 serviços, `ledgerpulse.postman_collection.json` com 18 variáveis / 14 pastas / 70 requisições) e `docs/architecture/` (`V10__create_operator_audit_logs.sql`, métricas `v1.4` e alerta `OutboxRequeueSpike`).
