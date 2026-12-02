@@ -1,6 +1,6 @@
 # 🗄️ 01 — Modelagem Conceitual de Dados v1 (`ledger_core`)
 
-> **Versão:** `v1.7-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes `v1.2` + Internal Transfers `v1.3` + Operator Audit Logs `v1.4` · Inclui Outbox V3, Risk Review V4, Refunds/Reconciliation V5, Indexes V6, Payouts V7, Disputes V8, Internal Transfers V9 e Operator Audit Logs V10)  
+> **Versão:** `v1.8-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes `v1.2` + Internal Transfers `v1.3` + Operator Audit Logs `v1.4` + Payment Links `v1.5` · Inclui Outbox V3, Risk Review V4, Refunds/Reconciliation V5, Indexes V6, Payouts V7, Disputes V8, Internal Transfers V9, Operator Audit Logs V10 e Payment Links V11)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Banco Alvo:** PostgreSQL 16 · Database `ledgerpulse` · Schema `ledger_core` (conforme decisão fechada em [STATUS.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/STATUS.md) e [01-create-schemas.sql](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/infra/postgres/init/01-create-schemas.sql))
 
@@ -157,12 +157,28 @@ erDiagram
         varchar correlation_id
         timestamp created_at
     }
+    PAYMENT_LINKS {
+        uuid id PK
+        uuid merchant_id FK
+        varchar code UK
+        varchar title
+        bigint amount_cents
+        varchar currency
+        varchar allowed_methods
+        int max_uses
+        int current_uses
+        varchar status
+        timestamp expires_at
+        bigint version
+        timestamp created_at
+    }
 
     MERCHANTS ||--o{ ACCOUNTS : possui
     MERCHANTS ||--o{ PAYMENTS : origina
     MERCHANTS ||--o{ PAYMENT_REFUNDS : estorna
     MERCHANTS ||--o{ PAYOUTS : solicita
     MERCHANTS ||--o{ DISPUTES : registra
+    MERCHANTS ||--o{ PAYMENT_LINKS : publica
     MERCHANTS ||--o{ OUTBOX_EVENTS : referencia
     PAYMENTS ||--o{ PAYMENT_SPLITS : divide
     PAYMENTS ||--o{ PAYMENT_REFUNDS : reverte
@@ -731,27 +747,82 @@ CREATE INDEX idx_audit_logs_resource
 
 ---
 
-## 12. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
+## 12. Migration `V11__create_payment_links.sql` (`v1.5` — Hosted Payment Links)
 
-Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente as mesmas migrations Flyway `V1` a `V10`** sem falhas de sintaxe:
+### 12.1 `ledger_core.payment_links`
+Armazena links reutilizáveis de pagamento configurados por merchants ou operadores (`ADMIN`/`ANALYST`), controlando validade (`expires_at`), limite de usos (`max_uses`, `current_uses`) e controle de concorrência otimista (`version`) durante o checkout idempotente (`POST /api/v1/payment-links/{code}/checkout`).
+
+```sql
+CREATE TABLE ledger_core.payment_links (
+    id              UUID         PRIMARY KEY,
+    merchant_id     UUID         NOT NULL REFERENCES ledger_core.merchants(id),
+    code            VARCHAR(32)  NOT NULL UNIQUE,
+    title           VARCHAR(120) NOT NULL,
+    description     VARCHAR(255) NULL,
+    amount_cents    BIGINT       NOT NULL CHECK (amount_cents > 0),
+    currency        VARCHAR(3)   NOT NULL DEFAULT 'BRL' CHECK (currency = 'BRL'),
+    allowed_methods VARCHAR(60)  NOT NULL,
+    max_uses        INTEGER      NULL CHECK (max_uses IS NULL OR max_uses > 0),
+    current_uses    INTEGER      NOT NULL DEFAULT 0 CHECK (current_uses >= 0),
+    status          VARCHAR(20)  NOT NULL CHECK (status IN ('ACTIVE', 'DISABLED', 'EXHAUSTED', 'EXPIRED')),
+    expires_at      TIMESTAMP WITH TIME ZONE NULL,
+    version         BIGINT       NOT NULL DEFAULT 0,
+    created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_payment_links_merchant_created
+    ON ledger_core.payment_links (merchant_id, created_at DESC);
+
+CREATE INDEX idx_payment_links_code
+    ON ledger_core.payment_links (code);
+```
+
+| Coluna | Tipo SQL | Restrições / Default | Descrição |
+| :--- | :--- | :--- | :--- |
+| `id` | `UUID` | `PRIMARY KEY` | Identificador único do link de pagamento. |
+| `merchant_id` | `UUID` | `NOT NULL REFERENCES ledger_core.merchants(id)` | Merchant proprietário do link. |
+| `code` | `VARCHAR(32)` | `NOT NULL UNIQUE` | Código curto único usado nas rotas `/code/{code}` e `/{code}/checkout`. |
+| `title` | `VARCHAR(120)` | `NOT NULL` | Título exibido no checkout hospedado (`3..120` chars). |
+| `description` | `VARCHAR(255)` | `NULL` | Descrição opcional do item/serviço. |
+| `amount_cents` | `BIGINT` | `NOT NULL CHECK (amount_cents > 0)` | Valor fixo cobrado no checkout em centavos inteiros. |
+| `currency` | `VARCHAR(3)` | `NOT NULL DEFAULT 'BRL' CHECK (currency = 'BRL')` | Moeda ISO-4217. |
+| `allowed_methods` | `VARCHAR(60)` | `NOT NULL` | Subconjunto não-vazio serializado de `CARD`, `PIX`, `BOLETO`. |
+| `max_uses` | `INTEGER` | `NULL CHECK (max_uses IS NULL OR max_uses > 0)` | Limite máximo opcional de checkouts efetivados. |
+| `current_uses` | `INTEGER` | `NOT NULL DEFAULT 0 CHECK (current_uses >= 0)` | Contador de checkouts concluídos (incrementado apenas quando `!replayed`). |
+| `status` | `VARCHAR(20)` | `NOT NULL CHECK (status IN ('ACTIVE', 'DISABLED', 'EXHAUSTED', 'EXPIRED'))` | Estado atual do ciclo de vida do link. |
+| `expires_at` | `TIMESTAMP WITH TIME ZONE` | `NULL` | Data/hora UTC de expiração (calculada por `expiresInHours` na criação). |
+| `version` | `BIGINT` | `NOT NULL DEFAULT 0` | Versão JPA (`@Version`) contra race conditions de `max_uses`. |
+| `created_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL DEFAULT CURRENT_TIMESTAMP` | Data/hora UTC de criação. |
+| `updated_at` | `TIMESTAMP WITH TIME ZONE` | `NOT NULL DEFAULT CURRENT_TIMESTAMP` | Data/hora UTC da última atualização. |
+
+**Índices V11 (`payment_links`):**
+- `idx_payment_links_merchant_created` ON `ledger_core.payment_links (merchant_id, created_at DESC)`
+- `idx_payment_links_code` ON `ledger_core.payment_links (code)`
+
+---
+
+## 13. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
+
+Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente as mesmas migrations Flyway `V1` a `V11`** sem falhas de sintaxe:
 
 1. **JDBC URL recomendada para `application-test.yml` (H2):**
    `jdbc:h2:mem:ledgerpulse_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS ledger_core`
-2. **Qualificação explícita de schema:** todas as tabelas e FKs nas migrations usam o prefixo `ledger_core.` (com `spring.flyway.schemas=ledger_core` e `spring.jpa.properties.hibernate.default_schema=ledger_core`). Não usar comandos exclusivos como `SET search_path` dentro de `V1`–`V10`.
+2. **Qualificação explícita de schema:** todas as tabelas e FKs nas migrations usam o prefixo `ledger_core.` (com `spring.flyway.schemas=ledger_core` e `spring.jpa.properties.hibernate.default_schema=ledger_core`). Não usar comandos exclusivos como `SET search_path` dentro de `V1`–`V11`.
 3. **Tipos de data e texto portáteis (Regra Obrigatória):**
    - Usar **sempre `TIMESTAMP WITH TIME ZONE`** e **nunca `TIMESTAMPTZ`** no DDL (garante compatibilidade estrita com H2 `2.2.224` `MODE=PostgreSQL` e PostgreSQL 16), sempre com `DEFAULT CURRENT_TIMESTAMP` (evitar `NOW()` ou casts `::jsonb`).
    - Usar `TEXT` para `reason_codes_json` (`V2`), `payload_json` (`V3`), `recipient_reversals_json`, `findings_json` (`V5`) e `details_json` (`V10`) em vez de `JSONB` (evita divergência de dialeto no H2).
    - Usar `VARCHAR(3)` em vez de `CHAR(3)` para `currency` (evita padding inconsistente entre JDBC drivers).
 4. **Geração de UUID na aplicação:** não utilizar `CREATE EXTENSION pgcrypto/uuid-ossp` nem `DEFAULT gen_random_uuid()` no DDL; todos os UUIDs são atribuídos no Java (`UUID.randomUUID()`).
-5. **Índices com ordenação:** índices simples e compostos (`ASC`/`DESC`) descritos em `V1`–`V10` funcionam tanto em PostgreSQL 16 quanto no H2 `2.2.224` em `MODE=PostgreSQL`.
+5. **Índices com ordenação:** índices simples e compostos (`ASC`/`DESC`) descritos em `V1`–`V11` funcionam tanto em PostgreSQL 16 quanto no H2 `2.2.224` em `MODE=PostgreSQL`.
 
 ---
 
-## 13. Semente Dev Local Padronizada (`dev` / `test`)
+## 14. Semente Dev Local Padronizada (`dev` / `test`)
 
-Para viabilizar imediatamente os testes da Semana 1 (Dias 05 e 07 — login JWT, verificação RBAC e autenticação `X-API-Key`), Semana 2 (Split, Ledger e Outbox), Semana 3 (Antifraude e Revisão Manual), Semana 5 (Estornos, Conciliação, Dashboard e Rate Limit), `v1.1` (Payouts), `v1.2` (Disputes), `v1.3` (Internal Transfers & Admin Merchants) e `v1.4` (Operator Audit Logs, Account Status & Outbox Replay), o ambiente local e de teste deve provisionar os registros determinísticos abaixo **somente fora de produção** (via `ApplicationRunner` com `@Profile({"local", "dev", "test"})` ou pasta Flyway `classpath:db/seed` carregada apenas em `dev`/`test`, nunca hardcoded para produção):
+Para viabilizar imediatamente os testes da Semana 1 (Dias 05 e 07 — login JWT, verificação RBAC e autenticação `X-API-Key`), Semana 2 (Split, Ledger e Outbox), Semana 3 (Antifraude e Revisão Manual), Semana 5 (Estornos, Conciliação, Dashboard e Rate Limit), `v1.1` (Payouts), `v1.2` (Disputes), `v1.3` (Internal Transfers & Admin Merchants), `v1.4` (Operator Audit Logs, Account Status & Outbox Replay) e `v1.5` (Hosted Payment Links & Admin Users RBAC), o ambiente local e de teste deve provisionar os registros determinísticos abaixo **somente fora de produção** (via `ApplicationRunner` com `@Profile({"local", "dev", "test"})` ou pasta Flyway `classpath:db/seed` carregada apenas em `dev`/`test`, nunca hardcoded para produção):
 
-### 13.1 Operadores Internos (`ledger_core.users`)
+### 14.1 Operadores Internos (`ledger_core.users`)
 Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada como hash **BCrypt**).
 
 | ID (`UUID`) | Nome | Email | Role |
@@ -760,7 +831,7 @@ Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada 
 | `11111111-1111-4111-8111-111111111112` | `LedgerPulse Analyst` | `analyst@ledgerpulse.dev` | `ANALYST` |
 | `11111111-1111-4111-8111-111111111113` | `LedgerPulse Viewer` | `viewer@ledgerpulse.dev` | `VIEWER` |
 
-### 13.2 Merchant Demo (`ledger_core.merchants`)
+### 14.2 Merchant Demo (`ledger_core.merchants`)
 - **ID:** `7b92c3e0-1f42-4876-a1e2-901283471234`
 - **Nome:** `Acme Fintech Store`
 - **`default_fee_bps`:** `250` (`2.50%`)
@@ -769,7 +840,7 @@ Senha padrão de desenvolvimento para todos: **`LedgerPulse@2026`** (armazenada 
 - **`api_key_hash` armazenado no banco (SHA-256 hex lowercase):**
   `c7c6a21450462cbc3ab9eba66cb46fc1fa55686c524415346dcc58b55d8ae319`
 
-### 13.3 Contas Iniciais Padrão (`ledger_core.accounts`)
+### 14.3 Contas Iniciais Padrão (`ledger_core.accounts`)
 | ID (`UUID`) | `merchant_id` | `account_type` | `holder_name` | Saldo Inicial |
 | :--- | :--- | :--- | :--- | :---: |
 | `00000000-0000-4000-8000-000000000001` | `NULL` | `ESCROW` | `LedgerPulse Clearing Escrow` | `0` |

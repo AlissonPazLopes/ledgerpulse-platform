@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Core API
-  version: "1.4.0"
+  version: "1.5.0"
   description: >
     Contrato REST v1 oficial do microsserviço `ledger-core-api` (Java 21 + Spring Boot 3.3+).
-    Congelado para Semanas 1–6 (`v1.0`), Payouts (`v1.1`), Disputes/Chargebacks (`v1.2`), Transferências Internas/Extrato CSV/Admin Merchants (`v1.3`), Audit Logs Imutáveis/Bloqueio de Contas/Operação do Outbox (`v1.4`) no fluxo Contract-First.
+    Congelado para Semanas 1–6 (`v1.0`), Payouts (`v1.1`), Disputes/Chargebacks (`v1.2`), Transferências Internas/Extrato CSV/Admin Merchants (`v1.3`), Audit Logs Imutáveis/Bloqueio de Contas/Operação do Outbox (`v1.4`), Hosted Payment Links & Gestão Administrativa de Operadores RBAC (`v1.5`) no fluxo Contract-First.
     Invariante monetário: todos os valores financeiros são representados em centavos inteiros (`int64`).
 servers:
   - url: http://localhost:8080
@@ -46,6 +46,10 @@ tags:
     description: Transferências internas idempotentes em partidas dobradas entre contas MERCHANT e RECIPIENT (v1.3)
   - name: Admin Merchants
     description: Gestão administrativa de merchants e rotação de X-API-Key com one-time reveal exclusiva para ADMIN (v1.3)
+  - name: Admin Users
+    description: Gestão administrativa de operadores internos e RBAC exclusiva para ADMIN (v1.5)
+  - name: Payment Links
+    description: Hosted Payment Links reutilizáveis com expiração, limite de usos e checkout idempotente (v1.5)
 paths:
   /api/v1/health:
     get:
@@ -461,6 +465,141 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/users:
+    get:
+      tags:
+        - Admin Users
+      summary: Lista operadores internos paginados sem expor passwordHash (ADMIN exclusivo, v1.5)
+      operationId: listAdminOperatorUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: role
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/UserRole"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/OperatorUserStatus"
+      responses:
+        "200":
+          description: Lista paginada de operadores internos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorUserPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags:
+        - Admin Users
+      summary: Cria operador interno com senha BCrypt e audita USER_CREATED (ADMIN exclusivo, v1.5)
+      operationId: createAdminOperatorUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOperatorUserRequest"
+      responses:
+        "201":
+          description: Operador criado sem expor passwordHash
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/users/{userId}/role:
+    patch:
+      tags:
+        - Admin Users
+      summary: Altera role RBAC do operador protegendo contra auto-rebaixamento do ADMIN autenticado (ADMIN exclusivo, v1.5)
+      operationId: updateAdminOperatorUserRole
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOperatorRoleRequest"
+      responses:
+        "200":
+          description: Role do operador atualizada e auditada (USER_ROLE_CHANGED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/users/{userId}/status:
+    patch:
+      tags:
+        - Admin Users
+      summary: Ativa ou inativa operador protegendo contra auto-inativação do ADMIN autenticado (ADMIN exclusivo, v1.5)
+      operationId: updateAdminOperatorUserStatus
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOperatorStatusRequest"
+      responses:
+        "200":
+          description: Status do operador atualizado e auditado (USER_STATUS_CHANGED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorUserResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/merchants/me:
     get:
       tags:
@@ -1520,6 +1659,230 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/payment-links:
+    post:
+      tags:
+        - Payment Links
+      summary: Cria Hosted Payment Link reutilizável e audita PAYMENT_LINK_CREATED (v1.5)
+      operationId: createPaymentLink
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentLinkRequest"
+      responses:
+        "201":
+          description: Payment Link criado em estado ACTIVE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentLinkResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    get:
+      tags:
+        - Payment Links
+      summary: Lista Payment Links paginados (tenant-scoped quando X-API-Key) (v1.5)
+      operationId: listPaymentLinks
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/PageParam"
+        - $ref: "#/components/parameters/SizeParam"
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PaymentLinkStatus"
+        - name: merchantId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Lista paginada de Payment Links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentLinkPageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/payment-links/{id}:
+    get:
+      tags:
+        - Payment Links
+      summary: Consulta Payment Link por ID (v1.5)
+      operationId: getPaymentLinkById
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detalhes do Payment Link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentLinkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/payment-links/code/{code}:
+    get:
+      tags:
+        - Payment Links
+      summary: Consulta Payment Link pelo código público code (v1.5)
+      operationId: getPaymentLinkByCode
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 32
+      responses:
+        "200":
+          description: Detalhes do Payment Link
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentLinkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/payment-links/{id}/deactivate:
+    patch:
+      tags:
+        - Payment Links
+      summary: Desativa Payment Link (DISABLED) e audita PAYMENT_LINK_DEACTIVATED (v1.5)
+      operationId: deactivatePaymentLink
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Payment Link desativado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentLinkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/payment-links/{code}/checkout:
+    post:
+      tags:
+        - Payment Links
+      summary: Executa checkout idempotente sobre Payment Link delegando para PaymentService.createPayment (v1.5)
+      operationId: checkoutPaymentLink
+      security:
+        - apiKeyAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 32
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentLinkCheckoutRequest"
+      responses:
+        "201":
+          description: Pagamento criado via Payment Link (ou replay idêntico cacheado sem incrementar currentUses)
+          headers:
+            X-Idempotent-Replay:
+              description: Presente com valor `true` quando retornado via cache de idempotência
+              schema:
+                type: string
+            X-RateLimit-Limit:
+              schema:
+                type: integer
+                format: int32
+            X-RateLimit-Remaining:
+              schema:
+                type: integer
+                format: int32
+            X-RateLimit-Reset:
+              schema:
+                type: integer
+                format: int64
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 components:
   securitySchemes:
     bearerAuth:
@@ -3496,6 +3859,274 @@ components:
           items:
             type: string
             format: uuid
+    PaymentLinkStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - DISABLED
+        - EXHAUSTED
+        - EXPIRED
+    CreatePaymentLinkRequest:
+      type: object
+      required:
+        - title
+        - amountCents
+        - currency
+        - allowedMethods
+      properties:
+        merchantId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: Obrigatório quando autenticado via JWT ADMIN/ANALYST; ignorado/validado quando X-API-Key
+        title:
+          type: string
+          minLength: 3
+          maxLength: 120
+          example: Plano Pro Mensal LedgerPulse
+        description:
+          type:
+            - string
+            - "null"
+          maxLength: 255
+          example: Assinatura mensal gateway enterprise
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          example: 19900
+        currency:
+          type: string
+          enum:
+            - BRL
+          example: BRL
+        allowedMethods:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/PaymentMethod"
+          example:
+            - PIX
+            - CARD
+        maxUses:
+          type:
+            - integer
+            - "null"
+          format: int32
+          minimum: 1
+          example: 50
+        expiresInHours:
+          type:
+            - integer
+            - "null"
+          format: int32
+          minimum: 1
+          maximum: 720
+          example: 72
+    PaymentLinkResponse:
+      type: object
+      required:
+        - id
+        - merchantId
+        - code
+        - title
+        - amountCents
+        - currency
+        - allowedMethods
+        - currentUses
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        merchantId:
+          type: string
+          format: uuid
+        code:
+          type: string
+          maxLength: 32
+          example: lp_pay_9k2m7x
+        title:
+          type: string
+        description:
+          type:
+            - string
+            - "null"
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        currency:
+          type: string
+          example: BRL
+        allowedMethods:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentMethod"
+        maxUses:
+          type:
+            - integer
+            - "null"
+          format: int32
+          minimum: 1
+        currentUses:
+          type: integer
+          format: int32
+          minimum: 0
+        status:
+          $ref: "#/components/schemas/PaymentLinkStatus"
+        expiresAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PaymentLinkPageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentLinkResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PaymentLinkCheckoutRequest:
+      type: object
+      required:
+        - payerId
+        - paymentMethod
+      properties:
+        payerId:
+          type: string
+          minLength: 1
+          maxLength: 120
+          example: customer-link-001
+        paymentMethod:
+          $ref: "#/components/schemas/PaymentMethod"
+    OperatorUserStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+    CreateOperatorUserRequest:
+      type: object
+      required:
+        - name
+        - email
+        - password
+        - role
+      properties:
+        name:
+          type: string
+          minLength: 3
+          maxLength: 120
+          example: Auditor Compliance Jr
+        email:
+          type: string
+          format: email
+          maxLength: 160
+          example: compliance@ledgerpulse.dev
+        password:
+          type: string
+          minLength: 8
+          maxLength: 100
+          example: StrongPass@2026
+        role:
+          $ref: "#/components/schemas/UserRole"
+    UpdateOperatorRoleRequest:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          $ref: "#/components/schemas/UserRole"
+    UpdateOperatorStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/OperatorUserStatus"
+    OperatorUserResponse:
+      type: object
+      description: Visão administrativa de operador (nunca expõe passwordHash).
+      required:
+        - id
+        - name
+        - email
+        - role
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/UserRole"
+        status:
+          $ref: "#/components/schemas/OperatorUserStatus"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    OperatorUserPageResponse:
+      type: object
+      required:
+        - items
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperatorUserResponse"
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
     ValidationFieldError:
       type: object
       required:

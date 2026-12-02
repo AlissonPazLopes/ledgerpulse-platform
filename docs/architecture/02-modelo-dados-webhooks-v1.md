@@ -1,6 +1,6 @@
 # 🗄️ 02 — Modelagem Conceitual de Dados v1 (`webhooks`)
 
-> **Versão:** `v1.0-frozen` (Semana 4 — `webhook-dispatcher`)  
+> **Versão:** `v1.1-frozen` (Semana 4 + Subscription Event Filters `v1.5` — `webhook-dispatcher`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Banco Alvo:** PostgreSQL 16 · Database `ledgerpulse` · Schema `webhooks` (conforme decisão fechada em [STATUS.md](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/STATUS.md) e [01-create-schemas.sql](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/infra/postgres/init/01-create-schemas.sql))
 
@@ -19,6 +19,7 @@ erDiagram
         varchar target_url
         varchar signing_secret
         varchar status
+        varchar subscribed_events
         timestamp created_at
         timestamp updated_at
     }
@@ -123,13 +124,30 @@ Trilha auditável (append-only) de cada tentativa HTTP executada em Virtual Thre
 
 ---
 
-## 3. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
+## 3. Migration `V2__add_endpoint_event_filters.sql` (`v1.5` — Filtros de Subscrição por Evento)
 
-Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente a mesma migration Flyway `V1__create_webhooks_tables.sql`** sem falhas de sintaxe:
+Permite configurar em `webhooks.webhook_endpoints` a lista de `eventType`s subscritos sem quebrar a retrocompatibilidade com endpoints existentes (`NULL` ou vazio = wildcard recebendo todos os eventos).
+
+```sql
+ALTER TABLE webhooks.webhook_endpoints
+    ADD COLUMN subscribed_events VARCHAR(500) NULL;
+```
+
+| Coluna Adicionada | Tipo SQL | Restrições / Default | Descrição |
+| :--- | :--- | :--- | :--- |
+| `subscribed_events` | `VARCHAR(500)` | `NULL` | Lista serializada de routing keys subscritas (ex.: `payment.settled,dispute.opened`). `NULL` ou vazio equivale a wildcard (`[]` na API REST — recebe todos os eventos). |
+
+**Regra de entrega (`v1.5`):** ao consumir um evento de `ledger.webhooks.dispatch`, o `webhook-dispatcher` ignora endpoints cujo filtro `subscribed_events` seja não-vazio e não contenha `event.eventType()`, incrementando o contador **`webhook_subscription_filtered_total{eventType}`** sem criar registro em `webhook_deliveries`.
+
+---
+
+## 4. Nota de Portabilidade DDL (PostgreSQL 16 ↔ H2 `2.2.224` `MODE=PostgreSQL`)
+
+Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify` com Testcontainers) executem **exatamente as mesmas migrations Flyway `V1` e `V2`** sem falhas de sintaxe:
 
 1. **JDBC URL recomendada para `application-test.yml` (H2):**
    `jdbc:h2:mem:ledgerpulse_webhooks_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS webhooks`
-2. **Qualificação explícita de schema:** todas as tabelas e FKs usam o prefixo `webhooks.` (com `spring.flyway.schemas=webhooks` e `spring.jpa.properties.hibernate.default_schema=webhooks`). Não usar `SET search_path` dentro da migration.
+2. **Qualificação explícita de schema:** todas as tabelas e FKs usam o prefixo `webhooks.` (com `spring.flyway.schemas=webhooks` e `spring.jpa.properties.hibernate.default_schema=webhooks`). Não usar `SET search_path` dentro das migrations.
 3. **Tipos de data e texto portáteis (Regra Obrigatória):**
    - Usar **sempre `TIMESTAMP WITH TIME ZONE`** e **nunca `TIMESTAMPTZ`** no DDL (garante compatibilidade estrita com H2 `2.2.224` `MODE=PostgreSQL` e PostgreSQL 16), com `DEFAULT CURRENT_TIMESTAMP`.
    - Usar `TEXT` para `payload_json` em vez de `JSONB`.
@@ -137,9 +155,9 @@ Para que os testes automatizados (`mvn test` usando H2 em memória e `mvn verify
 
 ---
 
-## 4. Semente Dev Local Padrão (`dev` / `test`)
+## 5. Semente Dev Local Padrão (`dev` / `test`)
 
-Para viabilizar imediatamente os testes da Semana 4 (Retries, Sink, Console DLQ e E2E), o `webhook-dispatcher` deve provisionar em ambientes não-produtivos (`@Profile({"local", "dev", "test"})` ou equivalente) o endpoint padrão abaixo, de forma idempotente:
+Para viabilizar imediatamente os testes da Semana 4 (Retries, Sink, Console DLQ e E2E) e `v1.5` (Filtros de Subscrição), o `webhook-dispatcher` deve provisionar em ambientes não-produtivos (`@Profile({"local", "dev", "test"})` ou equivalente) o endpoint padrão abaixo, de forma idempotente:
 
 | Campo | Valor Padrão (`dev` / `test`) |
 | :--- | :--- |
@@ -149,5 +167,6 @@ Para viabilizar imediatamente os testes da Semana 4 (Retries, Sink, Console DLQ 
 | **`signing_secret`** | `whsec_ledgerpulse_dev_secret_2026` |
 | **`description`** | `Merchant Webhook Sink Local (Acme Fintech Store)` |
 | **`status`** | `ACTIVE` |
+| **`subscribed_events`** | `NULL` (wildcard — recebe todos os eventos na API como `[]`) |
 
 > **Nota sobre o `target_url` no Docker Compose:** como o **Merchant Webhook Sink** (`POST /api/v1/sink/test`) executa dentro do próprio serviço `webhook-dispatcher` na porta `8082`, `http://localhost:8082/api/v1/sink/test` funciona tanto rodando localmente no host quanto dentro do próprio container `webhook-dispatcher`.
