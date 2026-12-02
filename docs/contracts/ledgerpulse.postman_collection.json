@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "a7f3c9d0-1b2c-4d3e-9f4a-202611250001",
-    "name": "LedgerPulse Platform API v1.4.0",
-    "description": "Coleção oficial v1.4.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1, Disputes/Webhook Lifecycle/Risk Batch v1.2, Transfers Internos/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary v1.3, Audit Logs/Account Status/Outbox Ops/Risk Threshold Simulation/Webhook CSV Export & Endpoint Stats v1.4 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
+    "name": "LedgerPulse Platform API v1.5.0",
+    "description": "Coleção oficial v1.5.0 da plataforma LedgerPulse (ledger-core-api :8080, risk-engine-ai :8001, webhook-dispatcher :8082, Payouts v1.1, Disputes/Webhook Lifecycle/Risk Batch v1.2, Transfers/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary v1.3, Audit Logs/Account Status/Outbox Ops/Risk Thresholds/Webhook Export & Stats v1.4, Hosted Payment Links/Admin Operators RBAC/Risk Drift Check/Webhook Subscriptions & Delivery Detail v1.5 e Prometheus/Actuator). Valores monetários em centavos inteiros (amountCents / amount_cents).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -93,6 +93,21 @@
     },
     {
       "key": "outboxEventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentLinkId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentLinkCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "operatorUserId",
       "value": "",
       "type": "string"
     }
@@ -1151,6 +1166,37 @@
           }
         },
         {
+          "name": "POST Check Risk Feature Drift (snake_case, v1.5)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\"payment_id\": \"11111111-1111-4111-8111-000000000001\", \"merchant_id\": \"{{merchantId}}\", \"payer_id\": \"p-01\", \"amount_cents\": 180000, \"payment_method\": \"CARD\", \"ip_country\": \"US\", \"velocity_1h\": 6, \"hour_of_day\": 2, \"account_age_days\": 3},\n    {\"payment_id\": \"11111111-1111-4111-8111-000000000002\", \"merchant_id\": \"{{merchantId}}\", \"payer_id\": \"p-02\", \"amount_cents\": 210000, \"payment_method\": \"CARD\", \"ip_country\": \"AR\", \"velocity_1h\": 7, \"hour_of_day\": 3, \"account_age_days\": 5},\n    {\"payment_id\": \"11111111-1111-4111-8111-000000000003\", \"merchant_id\": \"{{merchantId}}\", \"payer_id\": \"p-03\", \"amount_cents\": 195000, \"payment_method\": \"CARD\", \"ip_country\": \"US\", \"velocity_1h\": 8, \"hour_of_day\": 1, \"account_age_days\": 2},\n    {\"payment_id\": \"11111111-1111-4111-8111-000000000004\", \"merchant_id\": \"{{merchantId}}\", \"payer_id\": \"p-04\", \"amount_cents\": 225000, \"payment_method\": \"PIX\", \"ip_country\": \"US\", \"velocity_1h\": 5, \"hour_of_day\": 4, \"account_age_days\": 7},\n    {\"payment_id\": \"11111111-1111-4111-8111-000000000005\", \"merchant_id\": \"{{merchantId}}\", \"payer_id\": \"p-05\", \"amount_cents\": 205000, \"payment_method\": \"CARD\", \"ip_country\": \"CL\", \"velocity_1h\": 6, \"hour_of_day\": 2, \"account_age_days\": 4}\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{riskUrl}}/v1/risk/drift-check",
+              "host": [
+                "{{riskUrl}}"
+              ],
+              "path": [
+                "v1",
+                "risk",
+                "drift-check"
+              ]
+            }
+          }
+        },
+        {
           "name": "GET Risk Engine Metrics",
           "request": {
             "method": "GET",
@@ -1536,6 +1582,73 @@
                   "key": "size",
                   "value": "20"
                 }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Webhook Delivery By ID (v1.5)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/deliveries/{{deliveryId}}",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "deliveries",
+                "{{deliveryId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PUT Update Webhook Endpoint Subscriptions (ADMIN, v1.5)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subscribedEvents\": [\n    \"payment.settled\",\n    \"dispute.opened\"\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{webhookUrl}}/api/v1/webhooks/endpoints/{{endpointId}}/subscriptions",
+              "host": [
+                "{{webhookUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "webhooks",
+                "endpoints",
+                "{{endpointId}}",
+                "subscriptions"
               ]
             }
           }
@@ -2633,6 +2746,452 @@
                 "admin",
                 "outbox",
                 "requeue-failed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "15 · Payment Links (v1.5)",
+      "item": [
+        {
+          "name": "POST Create Payment Link (X-API-Key or JWT, v1.5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Create Payment Link retorna 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.expect(json.code).to.be.a('string');",
+                  "    pm.collectionVariables.set('paymentLinkId', json.id);",
+                  "    pm.collectionVariables.set('paymentLinkCode', json.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Plano Pro Mensal LedgerPulse\",\n  \"description\": \"Assinatura mensal gateway enterprise\",\n  \"amountCents\": 19900,\n  \"currency\": \"BRL\",\n  \"allowedMethods\": [\"PIX\", \"CARD\"],\n  \"maxUses\": 50,\n  \"expiresInHours\": 72\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/payment-links",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-links"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET List Payment Links (v1.5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.items && json.items.length > 0 && !pm.collectionVariables.get('paymentLinkId')) {",
+                  "        pm.collectionVariables.set('paymentLinkId', json.items[0].id);",
+                  "        pm.collectionVariables.set('paymentLinkCode', json.items[0].code);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/payment-links?page=0&size=20",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-links"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Payment Link By ID (v1.5)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/payment-links/{{paymentLinkId}}",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-links",
+                "{{paymentLinkId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Payment Link By Code (v1.5)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/payment-links/code/{{paymentLinkCode}}",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-links",
+                "code",
+                "{{paymentLinkCode}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Checkout Payment Link (X-API-Key + Idempotency, v1.5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Checkout Payment Link retorna 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var json = pm.response.json();",
+                  "    if (json.id) {",
+                  "        pm.collectionVariables.set('paymentId', json.id);",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"payerId\": \"customer-link-001\",\n  \"paymentMethod\": \"PIX\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/payment-links/{{paymentLinkCode}}/checkout",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-links",
+                "{{paymentLinkCode}}",
+                "checkout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH Deactivate Payment Link (v1.5)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/payment-links/{{paymentLinkId}}/deactivate",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment-links",
+                "{{paymentLinkId}}",
+                "deactivate"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "16 · Admin Users RBAC (ADMIN, v1.5)",
+      "item": [
+        {
+          "name": "GET List Admin Users (ADMIN, v1.5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.items && json.items.length > 0 && !pm.collectionVariables.get('operatorUserId')) {",
+                  "        var nonSelf = json.items.find(function (u) { return u.email !== 'admin@ledgerpulse.dev'; });",
+                  "        if (nonSelf) {",
+                  "            pm.collectionVariables.set('operatorUserId', nonSelf.id);",
+                  "        }",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/users?page=0&size=20",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST Create Admin User (ADMIN, v1.5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Create Admin User retorna 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    var json = pm.response.json();",
+                  "    pm.expect(json.id).to.be.a('string');",
+                  "    pm.collectionVariables.set('operatorUserId', json.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Auditor Compliance Jr\",\n  \"email\": \"compliance@ledgerpulse.dev\",\n  \"password\": \"StrongPass@2026\",\n  \"role\": \"ANALYST\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/users",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH Update Admin User Role (ADMIN, v1.5)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"VIEWER\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/users/{{operatorUserId}}/role",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{operatorUserId}}",
+                "role"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH Update Admin User Status (ADMIN, v1.5)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{jwtToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Correlation-Id",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"INACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{coreUrl}}/api/v1/admin/users/{{operatorUserId}}/status",
+              "host": [
+                "{{coreUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "users",
+                "{{operatorUserId}}",
+                "status"
               ]
             }
           }

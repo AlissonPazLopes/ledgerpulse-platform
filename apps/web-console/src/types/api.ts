@@ -205,6 +205,7 @@ export interface WebhookEndpoint {
   secretPreview: string;
   description?: string | null;
   status: WebhookEndpointStatus;
+  subscribedEvents?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -214,6 +215,11 @@ export interface CreateWebhookEndpointRequest {
   targetUrl: string;
   secret: string;
   description?: string | null;
+  subscribedEvents?: string[] | null;
+}
+
+export interface UpdateWebhookSubscriptionsRequest {
+  subscribedEvents: string[];
 }
 
 export type WebhookDeliveryStatus = 'PENDING' | 'RETRYING' | 'DELIVERED' | 'DLQ';
@@ -641,6 +647,68 @@ export interface WebhookEndpointStats {
   successRatePercent: number;
   averageLatencyMs: number;
   lastDeliveredAt?: string | null;
+}
+
+export type PaymentLinkStatus = 'ACTIVE' | 'DISABLED' | 'EXHAUSTED' | 'EXPIRED';
+
+export interface PaymentLink {
+  id: string;
+  merchantId: string;
+  code: string;
+  title: string;
+  description?: string | null;
+  amountCents: number;
+  currency: string;
+  allowedMethods: PaymentMethod[];
+  maxUses?: number | null;
+  currentUses: number;
+  status: PaymentLinkStatus;
+  expiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatePaymentLinkRequest {
+  merchantId?: string | null;
+  title: string;
+  description?: string | null;
+  amountCents: number;
+  currency: 'BRL';
+  allowedMethods: PaymentMethod[];
+  maxUses?: number | null;
+  expiresInHours?: number | null;
+}
+
+export interface PaymentLinkCheckoutRequest {
+  payerId: string;
+  paymentMethod: PaymentMethod;
+}
+
+export type UserStatus = 'ACTIVE' | 'INACTIVE';
+
+export interface OperatorUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  status: UserStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateOperatorUserRequest {
+  name: string;
+  email: string;
+  password: string;
+  role: UserRole;
+}
+
+export interface UpdateOperatorRoleRequest {
+  role: UserRole;
+}
+
+export interface UpdateOperatorStatusRequest {
+  status: UserStatus;
 }
 
 

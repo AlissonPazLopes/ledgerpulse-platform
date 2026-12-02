@@ -41,10 +41,29 @@ class FlywayWebhooksMigrationsTest {
                 "webhook_delivery_attempts"
         );
 
+        List<String> endpointColumns = jdbcTemplate.queryForList(
+                """
+                SELECT LOWER(column_name)
+                FROM information_schema.columns
+                WHERE LOWER(table_schema) = 'webhooks'
+                  AND LOWER(table_name) = 'webhook_endpoints'
+                """,
+                String.class
+        );
+        assertThat(endpointColumns).contains("subscribed_events");
+
+        List<String> versions = jdbcTemplate.queryForList(
+                "SELECT version FROM webhooks.flyway_schema_history WHERE success = TRUE ORDER BY installed_rank ASC",
+                String.class
+        );
+        assertThat(versions).contains("1", "2");
+
         WebhookEndpoint seeded = endpointRepository.findById(DevWebhookSeeder.DEFAULT_ENDPOINT_ID)
                 .orElseThrow();
         assertThat(seeded.getMerchantId()).isEqualTo(DevWebhookSeeder.DEFAULT_MERCHANT_ID);
         assertThat(seeded.getStatus()).isEqualTo(WebhookEndpointStatus.ACTIVE);
         assertThat(seeded.getMaskedSecretPreview()).isEqualTo("whsec_****2026");
+        assertThat(seeded.getSubscribedEventsList()).isEmpty();
+        assertThat(seeded.subscribesTo("payment.settled")).isTrue();
     }
 }

@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Risk Engine AI
-  version: "1.4.0"
+  version: "1.5.0"
   description: >
     Contrato REST v1 oficial do microsserviço `risk-engine-ai` (Python 3.13/3.12 + FastAPI + Scikit-Learn).
-    Congelado para Semana 3 (`v1.0`), estendido na `v1.2` com catálogo de regras (`/v1/risk/rules`) e scoring em lote (`/v1/risk/evaluate/batch`), na `v1.3` com explicabilidade detalhada (`/v1/risk/explain`) e na `v1.4` com simulação what-if de thresholds (`/v1/risk/simulate-thresholds`) em `snake_case`.
+    Congelado para Semana 3 (`v1.0`), estendido na `v1.2` com catálogo de regras (`/v1/risk/rules`) e scoring em lote (`/v1/risk/evaluate/batch`), na `v1.3` com explicabilidade detalhada (`/v1/risk/explain`), na `v1.4` com simulação what-if de thresholds (`/v1/risk/simulate-thresholds`) e na `v1.5` com detecção de feature drift (`/v1/risk/drift-check`) em `snake_case`.
     Invariante monetário: `amount_cents` é sempre representado em centavos inteiros (`int64`, `> 0`).
 servers:
   - url: http://localhost:8001
@@ -208,6 +208,45 @@ paths:
                 $ref: "#/components/schemas/HTTPValidationError"
         "500":
           description: Erro interno ao simular thresholds antifraude
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+  /v1/risk/drift-check:
+    post:
+      tags:
+        - Risk
+      summary: Detecta desvio estatístico (feature drift) de lote de transações contra baseline de treino (`snake_case`, v1.5)
+      operationId: checkRiskFeatureDrift
+      parameters:
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          description: Identificador de correlação distribuída propagado pelo cliente ou gateway
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiskDriftCheckRequest"
+      responses:
+        "200":
+          description: Relatório de severidade e shift por feature observada versus baseline de treino
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RiskDriftCheckResponse"
+        "422":
+          description: Erro de validação Pydantic v2 (ex. amostra fora de 5..100 itens ou campos inválidos)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HTTPValidationError"
+        "500":
+          description: Erro interno ao calcular drift antifraude
           content:
             application/json:
               schema:
@@ -779,6 +818,81 @@ components:
           format: int32
           minimum: 0
           example: 1
+    DriftSeverity:
+      type: string
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+    FeatureDriftMetric:
+      type: object
+      required:
+        - feature
+        - baseline_mean
+        - observed_mean
+        - shift_score
+        - drifted
+      properties:
+        feature:
+          type: string
+          example: amount_cents
+        baseline_mean:
+          type: number
+          format: double
+          description: Média histórica da feature na amostra sintética de treino (métrica estatística não transacional)
+          example: 48500.0
+        observed_mean:
+          type: number
+          format: double
+          description: Média observada da feature na amostra submetida (métrica estatística não transacional)
+          example: 185000.0
+        shift_score:
+          type: number
+          format: double
+          minimum: 0.0
+          description: Magnitude normalizada do desvio observado em relação ao baseline de treino
+          example: 2.81
+        drifted:
+          type: boolean
+          example: true
+    RiskDriftCheckRequest:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          minItems: 5
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/RiskEvaluateRequest"
+    RiskDriftCheckResponse:
+      type: object
+      required:
+        - sample_size
+        - model_version
+        - drift_detected
+        - overall_severity
+        - feature_metrics
+      properties:
+        sample_size:
+          type: integer
+          format: int32
+          minimum: 5
+          maximum: 100
+          example: 10
+        model_version:
+          type: string
+          example: v1.0.0
+        drift_detected:
+          type: boolean
+          example: true
+        overall_severity:
+          $ref: "#/components/schemas/DriftSeverity"
+        feature_metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeatureDriftMetric"
     ValidationErrorDetail:
       type: object
       required:

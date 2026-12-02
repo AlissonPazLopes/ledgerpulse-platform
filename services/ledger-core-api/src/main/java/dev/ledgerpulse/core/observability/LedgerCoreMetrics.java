@@ -130,6 +130,17 @@ public class LedgerCoreMetrics {
         }
     }
 
+    public void recordPaymentLinkCheckout(PaymentMethod method, PaymentStatus status) {
+        String methodTag = method != null ? method.name() : "UNKNOWN";
+        String statusTag = status != null ? status.name() : "UNKNOWN";
+        Counter.builder("ledger_payment_link_checkouts_total")
+                .description("Total checkouts executed via Hosted Payment Links by method and resulting payment status")
+                .tag("method", methodTag)
+                .tag("status", statusTag)
+                .register(meterRegistry)
+                .increment();
+    }
+
     public <T> T recordRiskEvaluation(Supplier<T> evaluation) {
         Timer.Sample sample = Timer.start(meterRegistry);
         try {

@@ -6,7 +6,9 @@ import type {
   LedgerReferenceType,
   MerchantStatus,
   OutboxEventStatus,
+  PaymentLinkStatus,
   PaymentStatus,
+  UserStatus,
   WebhookDeliveryStatus,
   WebhookEndpointStatus,
 } from '../types/api';
@@ -219,6 +221,42 @@ export const OUTBOX_EVENT_STATUS_BADGE_MAP: Record<
   },
   FAILED: {
     label: 'FAILED',
+    badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  },
+};
+
+export const PAYMENT_LINK_STATUS_BADGE_MAP: Record<
+  PaymentLinkStatus,
+  { label: string; badgeClass: string }
+> = {
+  ACTIVE: {
+    label: 'ACTIVE',
+    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  DISABLED: {
+    label: 'DISABLED',
+    badgeClass: 'border-slate-600 bg-slate-800 text-slate-300',
+  },
+  EXHAUSTED: {
+    label: 'EXHAUSTED',
+    badgeClass: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  },
+  EXPIRED: {
+    label: 'EXPIRED',
+    badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  },
+};
+
+export const OPERATOR_STATUS_BADGE_MAP: Record<
+  UserStatus,
+  { label: string; badgeClass: string }
+> = {
+  ACTIVE: {
+    label: 'ACTIVE',
+    badgeClass: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  },
+  INACTIVE: {
+    label: 'INACTIVE',
     badgeClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
   },
 };

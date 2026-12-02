@@ -113,4 +113,20 @@ public class UserAccount {
     public boolean isActive() {
         return status == UserStatus.ACTIVE;
     }
+
+    public void updateRole(UserRole newRole) {
+        if (newRole == null) {
+            throw new IllegalArgumentException("role é obrigatório");
+        }
+        this.role = newRole;
+        this.updatedAt = Instant.now();
+    }
+
+    public void updateStatus(UserStatus newStatus) {
+        if (newStatus == null) {
+            throw new IllegalArgumentException("status é obrigatório");
+        }
+        this.status = newStatus;
+        this.updatedAt = Instant.now();
+    }
 }

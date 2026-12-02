@@ -49,6 +49,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/sink/test").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/endpoints").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/webhooks/endpoints/*/status").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/webhooks/endpoints/*/subscriptions").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/endpoints/*/rotate-secret").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/endpoints/*/test-ping").hasAnyRole("ADMIN", "ANALYST")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/sink/mode").hasAnyRole("ADMIN", "ANALYST")
@@ -60,6 +61,7 @@ public class SecurityConfig {
                                 "/api/v1/webhooks/endpoints/*/stats",
                                 "/api/v1/webhooks/deliveries",
                                 "/api/v1/webhooks/deliveries/export.csv",
+                                "/api/v1/webhooks/deliveries/*",
                                 "/api/v1/webhooks/summary",
                                 "/api/v1/sink/mode"
                         )

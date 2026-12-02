@@ -1,12 +1,12 @@
-# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.4.0`)
+# 🛠️ 03 — Catálogo Oficial de Métricas Prometheus & Guia de Troubleshooting (`v1.5.0`)
 
-> **Versão:** `v1.4.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1` + Disputes/Risk Batch/Webhook Lifecycle `v1.2` + Transfers/Merchants/Explain/Ping `v1.3` + Audit/Account Freeze/Outbox Replay/Risk Simulate Thresholds/Webhook Stats `v1.4`)  
+> **Versão:** `v1.5.0` (Contrato de Observabilidade & Operação — Semana 6 + Payouts `v1.1` + Disputes/Risk Batch/Webhook Lifecycle `v1.2` + Transfers/Merchants/Explain/Ping `v1.3` + Audit/Account Freeze/Outbox Replay/Risk Simulate Thresholds/Webhook Stats `v1.4` + Payment Links/Admin Operators/Risk Drift Check/Webhook Subscriptions `v1.5`)  
 > **Responsável:** Chat 01 (Arquiteto de Software & Contratos)  
 > **Consumidores:** Chat 02 (instrumentação Micrometer/Prometheus nos 3 serviços) e Chat 04 (scrape `prometheus.yml`, `alerts.yml` e dashboards provisionados Grafana)
 
 ---
 
-## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.4.0`)
+## 1. 📊 Catálogo Oficial de Métricas Prometheus (`v1.5.0`)
 
 Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenMetrics sem uso de ponto flutuante monetário (valores em contadores de evento, segundos de latência ou códigos de estado).
 
@@ -22,6 +22,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `ledger_merchant_api_key_rotations_total` | `Counter` | — | Total de rotações administrativas de `X-API-Key` executadas em `POST /api/v1/admin/merchants/{merchantId}/rotate-api-key` (`v1.3`). |
 | `ledger_account_status_changes_total` | `Counter` | `status` | Total de bloqueios/desbloqueios administrativos de contas executados em `PATCH /api/v1/accounts/{id}/status` por status resultante (`ACTIVE`, `BLOCKED`) (`v1.4`). |
 | `ledger_outbox_requeues_total` | `Counter` | `mode` | Total de eventos do Transactional Outbox reenfileirados de `FAILED` para `PENDING` (`mode`: `single` via `/outbox/events/{eventId}/requeue` ou `batch` via `/outbox/requeue-failed`) (`v1.4`). |
+| `ledger_payment_link_checkouts_total` | `Counter` | `method`, `status` | Total de checkouts executados via Hosted Payment Links (`POST /api/v1/payment-links/{code}/checkout`) por método (`CARD`, `PIX`, `BOLETO`) e status resultante do pagamento (`SETTLED`, `MANUAL_REVIEW`, `DECLINED`) (`v1.5`). |
 | `risk_evaluation_latency_seconds` | `Timer` (Histograma) | — *(ou tags de outcome se configuradas)* | Latência da chamada Java → Python ao `risk-engine-ai` (publica `risk_evaluation_latency_seconds_bucket`, `risk_evaluation_latency_seconds_sum` e `risk_evaluation_latency_seconds_count`). |
 | `circuit_breaker_state` | `Gauge` | `name="riskEngine"` | Estado do Circuit Breaker Resilience4j: **`0` = `CLOSED`**, **`1` = `OPEN`**, **`2` = `HALF_OPEN`**, **`3` = `OTHER`** (`DISABLED` / `FORCED_OPEN` / `METRICS_ONLY`). |
 | `resilience4j_circuitbreaker_*` | Métricas nativas Resilience4j | `name="riskEngine"`, `state`, `kind` | Taxa de falhas, chamadas lentas, transições de estado e chamadas permitidas/recusadas nativas do `resilience4j-micrometer`. |
@@ -35,6 +36,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `risk_batch_evaluation_total` | `Counter` | — | Total de requisições de avaliação em lote processadas em `POST /v1/risk/evaluate/batch` (`v1.2`). |
 | `risk_explain_total` | `Counter` | — | Total de análises de explicabilidade executadas em `POST /v1/risk/explain` (`v1.3`). |
 | `risk_threshold_simulations_total` | `Counter` | — | Total de simulações *what-if* de thresholds executadas em `POST /v1/risk/simulate-thresholds` (`v1.4`). |
+| `risk_drift_checks_total` | `Counter` | `severity` | Total de verificações de drift de features executadas em `POST /v1/risk/drift-check` por severidade (`LOW`, `MEDIUM`, `HIGH`) (`v1.5`). |
 | `risk_evaluation_latency_seconds` | `Histogram` | — | Tempo de inferência ML + regras determinísticas com buckets cumulativos oficiais: **`0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1.0`, `+Inf`** (além de `_sum` e `_count`). |
 
 ### 1.3 `webhook-dispatcher` (`http://localhost:8082/actuator/prometheus`)
@@ -47,6 +49,7 @@ Todas as métricas customizadas abaixo são expostas em formato Prometheus/OpenM
 | `webhook_secret_rotations_total` | `Counter` | — | Total de rotações administrativas de segredo HMAC executadas em `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` (`v1.2`). |
 | `webhook_endpoint_status_changes_total` | `Counter` | `status` | Total de alterações de lifecycle de endpoints em `PATCH /api/v1/webhooks/endpoints/{endpointId}/status` por status resultante (`ACTIVE`, `PAUSED`) (`v1.2`). |
 | `webhook_test_pings_total` | `Counter` | `outcome` | Total de pings sintéticos assinados via HMAC executados em `POST /api/v1/webhooks/endpoints/{endpointId}/test-ping` por resultado (`success`, `failure`) (`v1.3`). |
+| `webhook_subscription_filtered_total` | `Counter` | `eventType` | Total de entregas suprimidas porque o filtro não-vazio `subscribedEvents` do endpoint não contém `eventType` (`v1.5`). |
 | `webhook_delivery_latency_seconds` | `Timer` (Histograma) | — | Latência das chamadas HTTP de disparo HMAC em Virtual Threads (publica `webhook_delivery_latency_seconds_bucket`, `webhook_delivery_latency_seconds_sum` e `webhook_delivery_latency_seconds_count`). |
 
 ---
@@ -106,13 +109,22 @@ sum by (mode) (increase(ledger_outbox_requeues_total[15m]))
 
 # 17. Simulações de thresholds antifraude executadas na última 1h (v1.4)
 sum(increase(risk_threshold_simulations_total[1h]))
+
+# 18. Checkouts via Hosted Payment Links por método e status (req/min, v1.5)
+sum by (method, status) (rate(ledger_payment_link_checkouts_total[5m])) * 60
+
+# 19. Verificações de feature drift por severidade na última 1h (v1.5)
+sum by (severity) (increase(risk_drift_checks_total[1h]))
+
+# 20. Entregas de webhook suprimidas por filtro subscribedEvents (última 1h, v1.5)
+sum by (eventType) (increase(webhook_subscription_filtered_total[1h]))
 ```
 
 ---
 
 ## 3. 🔔 Regras de Alerta Prometheus (`infra/prometheus/alerts.yml`)
 
-O contrato de observabilidade `v1.2.0` padroniza o grupo `ledgerpulse.operational.alerts` (a ser materializado pelo Chat 04 em `infra/prometheus/alerts.yml` e referenciado via `rule_files` em `infra/prometheus/prometheus.yml`):
+O contrato de observabilidade `v1.2.0`+ padroniza o grupo `ledgerpulse.operational.alerts` (a ser materializado pelo Chat 04 em `infra/prometheus/alerts.yml` e referenciado via `rule_files` em `infra/prometheus/prometheus.yml`):
 
 ```yaml
 groups:
@@ -180,6 +192,15 @@ groups:
         annotations:
           summary: "Pico de reenfileiramento no Transactional Outbox"
           description: "Mais de 5 eventos do Outbox foram reenfileirados manualmente nos últimos 15 minutos; verificar conectividade RabbitMQ e logs do OutboxRelayWorker."
+
+      - alert: RiskModelDriftHigh
+        expr: sum(increase(risk_drift_checks_total{severity="HIGH"}[1h])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Drift severo detectado no risk-engine-ai"
+          description: "Ao menos uma verificação em POST /v1/risk/drift-check reportou severidade HIGH na última hora; avaliar recalibração de thresholds ou retreino do modelo."
 ```
 
 ---
@@ -196,7 +217,7 @@ groups:
 
 ### 4.2 Docker Desktop parado vs `LedgerCoreTestcontainersIT`
 - **Sintoma:** `mvn -B verify` no host Windows pula ou falha `LedgerCoreTestcontainersIT` com mensagem de daemon Docker indisponível (`//./pipe/dockerDesktopLinuxEngine`).
-- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V10` / `webhooks V1`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
+- **Explicação:** `mvn -B test` executa a suíte unitária/MockMvc em memória usando **H2 `2.2.224` `MODE=PostgreSQL`** com exatamente as mesmas migrations Flyway (`V1`–`V11` / `webhooks V1`–`V2`). Já `LedgerCoreTestcontainersIT` (sufixo `*IT` no Failsafe) exige Docker ativo para subir PostgreSQL 16 + Redis 7 reais.
 - **Solução:** Inicie o **Docker Desktop** no Windows antes de rodar `mvn -B verify` localmente, ou valide a execução completa no GitHub Actions (`ubuntu-latest`).
 
 ### 4.3 Pagamentos caindo em `MANUAL_REVIEW` com `RISK_ENGINE_UNAVAILABLE`
@@ -257,3 +278,9 @@ docker compose ps
 - **Eventos em `FAILED` no Transactional Outbox:** após confirmar que o RabbitMQ voltou ao ar, liste eventos com `GET /api/v1/admin/outbox/events?status=FAILED` e execute `POST /api/v1/admin/outbox/events/{eventId}/requeue` ou `POST /api/v1/admin/outbox/requeue-failed` (JWT `ADMIN`). Caso o alerta **`OutboxRequeueSpike`** dispare, verifique possíveis desconexões intermitentes entre `ledger-core-api` e `rabbitmq:5672` ou payloads rejeitados pela exchange `ledger.events`.
 - **Simulação *what-if* de thresholds (`POST /v1/risk/simulate-thresholds`):** retorna `422 Unprocessable Entity` caso `block_threshold <= review_threshold` ou qualquer parâmetro receba `float`/`bool` em vez de inteiro estrito.
 - **Trilha de Auditoria (`GET /api/v1/admin/audit-logs` & `/export.csv`):** acessível para `ADMIN` e `ANALYST` (`VIEWER` e `X-API-Key` recebem `403 Forbidden`); exportações CSV utilizam `text/csv; charset=UTF-8` e refletem exatamente os mesmos filtros opcionais (`action`, `resourceType`, `actorEmail`).
+
+### 4.10 Hosted Payment Links, Operadores RBAC, Drift Check e Subscrições de Webhook (`v1.5`)
+- **Checkout em Payment Link rejeitado com `400 validation-error` (`POST /api/v1/payment-links/{code}/checkout`):** verifique se `status == "ACTIVE"`, se `expiresAt` não expirou, se `paymentMethod` pertence a `allowedMethods` e se `maxUses == null || currentUses < maxUses`. No replay idempotente (`X-Idempotent-Replay: true`), `currentUses` não é incrementado novamente.
+- **Auto-proteção na Gestão de Operadores (`/api/v1/admin/users/*`):** um `ADMIN` autenticado não pode rebaixar a própria role (`PATCH /role`) nem inativar a própria conta (`PATCH /status`), recebendo `400 validation-error`. `passwordHash` nunca é retornado em `OperatorUserResponse`.
+- **Feature Drift Severo (`RiskModelDriftHigh`):** quando `POST /v1/risk/drift-check` reportar `overall_severity == "HIGH"`, compare `feature_metrics` (`observed_mean` vs `baseline_mean` e `shift_score`) para identificar desvio de ticket médio (`amount_cents`), pico de velocidade (`velocity_1h`) ou origem estrangeira (`foreign_ip_rate`) e simule ajustes em `POST /v1/risk/simulate-thresholds`.
+- **Webhooks aparentemente não entregues após configurar `subscribedEvents`:** confirme em `GET /api/v1/webhooks/endpoints` se `subscribedEvents` contém o `eventType` esperado (ou restaure wildcard `[]` via `PUT /api/v1/webhooks/endpoints/{endpointId}/subscriptions`) e confira a métrica `webhook_subscription_filtered_total{eventType}`.

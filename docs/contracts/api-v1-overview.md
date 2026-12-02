@@ -1,6 +1,6 @@
 # 🌐 Contratos REST v1 (`api-v1-overview.md`)
 
-> **Versão do Contrato:** `v1.4-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes/Webhook Lifecycle/Risk Batch `v1.2` + Transfers/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary `v1.3` + Audit Logs/Account Freeze/Outbox Ops/Risk Simulate Thresholds/Webhook Export & Endpoint Stats `v1.4` congelados)  
+> **Versão do Contrato:** `v1.5-frozen` (Semanas 1–6 + Payouts `v1.1` + Disputes/Webhook Lifecycle/Risk Batch `v1.2` + Transfers/Statement CSV/Admin Merchants/Risk Explain/Webhook Ping & Summary `v1.3` + Audit Logs/Account Freeze/Outbox Ops/Risk Simulate Thresholds/Webhook Export & Endpoint Stats `v1.4` + Payment Links/Admin Operators & RBAC/Risk Drift Check/Webhook Subscriptions & Delivery Detail `v1.5` congelados)  
 > **Especificação OpenAPI (`ledger-core-api`):** [openapi-ledger-core-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-ledger-core-v1.yaml)  
 > **Especificação OpenAPI (`risk-engine-ai`):** [openapi-risk-engine-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-risk-engine-v1.yaml)  
 > **Especificação OpenAPI (`webhook-dispatcher`):** [openapi-webhook-dispatcher-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-webhook-dispatcher-v1.yaml)  
@@ -22,7 +22,7 @@
    - Taxas percentuais e percentuais de split em *basis points* inteiros (`defaultFeeBps`, `percentageBps`, ex.: `250` = `2.50%`, `2000` = `20.00%`).
 3. **Convenções de Naming e Transporte (Congeladas):**
    - **Serviços Java (`ledger-core-api` e `webhook-dispatcher`):** todos os payloads JSON usam **`camelCase`** (`amountCents`, `platformFeeCents`, `accessToken`, `totalElements`).
-   - **Serviço Python (`risk-engine-ai`):** os contratos de avaliação `POST /v1/risk/evaluate`, `POST /v1/risk/evaluate/batch`, `POST /v1/risk/explain`, `POST /v1/risk/simulate-thresholds` e o catálogo `GET /v1/risk/rules` usam **`snake_case`** (`payment_id`, `merchant_id`, `payer_id`, `amount_cents`, `payment_method`, `ip_country`, `velocity_1h`, `hour_of_day`, `account_age_days`, `risk_score`, `reason_codes`, `model_version`, `review_threshold`, `block_threshold`), com mapeamento explícito no cliente HTTP do `ledger-core-api`.
+   - **Serviço Python (`risk-engine-ai`):** os contratos de avaliação `POST /v1/risk/evaluate`, `POST /v1/risk/evaluate/batch`, `POST /v1/risk/explain`, `POST /v1/risk/simulate-thresholds`, `POST /v1/risk/drift-check` e o catálogo `GET /v1/risk/rules` usam **`snake_case`** (`payment_id`, `merchant_id`, `payer_id`, `amount_cents`, `payment_method`, `ip_country`, `velocity_1h`, `hour_of_day`, `account_age_days`, `risk_score`, `reason_codes`, `model_version`, `review_threshold`, `block_threshold`, `drift_detected`, `overall_severity`), com mapeamento explícito no cliente HTTP do `ledger-core-api`.
    - **Replay de DLQ (`webhook-dispatcher`):** o identificador de rota oficial é **`{deliveryId}`** (`POST /api/v1/webhooks/dlq/{deliveryId}/replay`).
    - **Stream SSE (`GET /api/v1/stream/events`):** o `web-console` deve consumir o stream via `fetch()` + `ReadableStream` enviando o header `Authorization: Bearer <jwt>` (pois a API `EventSource` nativa do browser não suporta headers de autenticação customizados).
 4. **Datas e Identificadores:**
@@ -30,10 +30,10 @@
    - Timestamps em ISO-8601 UTC (`2026-11-20T22:30:00Z`).
 5. **Headers Padrão:**
    - `Authorization: Bearer <jwt>` — obrigatório para endpoints do Console Web / Operadores (`ADMIN`, `ANALYST`, `VIEWER`).
-   - `X-API-Key: <merchant_api_key>` — obrigatório para integrações S2S de merchants (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `GET /api/v1/payouts`, `GET /api/v1/payouts/{id}`, `POST /api/v1/disputes`, `GET /api/v1/disputes`, `GET /api/v1/disputes/{disputeId}`).
-   - `Idempotency-Key: <uuid_ou_chave_unica>` — **obrigatório** em `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `POST /api/v1/disputes` e `POST /api/v1/transfers`.
+   - `X-API-Key: <merchant_api_key>` — obrigatório para integrações S2S de merchants (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `GET /api/v1/payouts`, `GET /api/v1/payouts/{id}`, `POST /api/v1/disputes`, `GET /api/v1/disputes`, `GET /api/v1/disputes/{disputeId}`, `POST /api/v1/payment-links`, `GET /api/v1/payment-links`, `GET /api/v1/payment-links/{id}`, `GET /api/v1/payment-links/code/{code}`, `PATCH /api/v1/payment-links/{id}/deactivate`, `POST /api/v1/payment-links/{code}/checkout`).
+   - `Idempotency-Key: <uuid_ou_chave_unica>` — **obrigatório** em `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `POST /api/v1/disputes`, `POST /api/v1/transfers` e `POST /api/v1/payment-links/{code}/checkout`.
    - `X-Correlation-Id: <uuid>` — opcional na entrada (gerado automaticamente pelo filtro HTTP se ausente), sempre devolvido no header da resposta e propagado nos logs, banco, cliente Python, RabbitMQ e SSE.
-   - `X-Idempotent-Replay: true` — header informativo devolvido quando `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `POST /api/v1/disputes` ou `POST /api/v1/transfers` retorna resposta cacheada de replay idêntico.
+   - `X-Idempotent-Replay: true` — header informativo devolvido quando `POST /api/v1/payments`, `POST /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `POST /api/v1/disputes`, `POST /api/v1/transfers` ou `POST /api/v1/payment-links/{code}/checkout` retorna resposta cacheada de replay idêntico.
    - `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (Unix epoch em segundos) — devolvidos em toda resposta autenticada via `X-API-Key` (acompanhados de `Retry-After` em segundos no `HTTP 429`).
    - `X-LedgerPulse-Signature: t=<unix_epoch>,v1=<hmac_sha256_hex>` — enviado pelo `webhook-dispatcher` em toda entrega HTTP de webhook.
 6. **Wrapper Padrão de Paginação:**
@@ -139,6 +139,10 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 | **Admin Outbox** | `v1.4` | `GET /api/v1/admin/outbox/events` | JWT (`ADMIN`/`ANALYST`) | Lista eventos do Outbox paginados com filtros (`status`, `eventType`, `aggregateType`). |
 | **Admin Outbox** | `v1.4` | `POST /api/v1/admin/outbox/events/{eventId}/requeue` | JWT (`ADMIN`) | Reenfileira evento `FAILED` → `PENDING`, zera `attempts` e audita (`409` se != `FAILED`). |
 | **Admin Outbox** | `v1.4` | `POST /api/v1/admin/outbox/requeue-failed` | JWT (`ADMIN`) | Reenfileira em lote até `100` eventos em `FAILED` para `PENDING` e audita. |
+| **Admin Users** | `v1.5` | `GET /api/v1/admin/users` | JWT (`ADMIN`) | Lista operadores internos paginados com filtros `role`/`status` (nunca expõe `passwordHash`). |
+| **Admin Users** | `v1.5` | `POST /api/v1/admin/users` | JWT (`ADMIN`) | Cria operador interno (`BCrypt`), audita `USER_CREATED` (`400` se email duplicado). |
+| **Admin Users** | `v1.5` | `PATCH /api/v1/admin/users/{userId}/role` | JWT (`ADMIN`) | Altera role (`ADMIN`/`ANALYST`/`VIEWER`), protege auto-rebaixamento e audita `USER_ROLE_CHANGED`. |
+| **Admin Users** | `v1.5` | `PATCH /api/v1/admin/users/{userId}/status` | JWT (`ADMIN`) | Altera status (`ACTIVE`/`INACTIVE`), protege auto-inativação e audita `USER_STATUS_CHANGED`. |
 | **Merchants** | `S1` | `GET /api/v1/merchants/me` | `X-API-Key` | Retorna dados do merchant autenticado via API Key. |
 | **Accounts** | `S2` | `POST /api/v1/accounts` | JWT (`ADMIN`) | Cria conta (`MERCHANT`, `PLATFORM_FEE`, `ESCROW`, `RECIPIENT`) com saldo inicial `0`. |
 | **Accounts** | `S2` | `GET /api/v1/accounts` | JWT | Lista contas paginadas com saldos em centavos (`availableBalanceCents`, `pendingBalanceCents`). |
@@ -169,10 +173,16 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 | **Transfers** | `v1.3` | `POST /api/v1/transfers` | JWT (`ADMIN`/`ANALYST`) + `Idempotency-Key` | Executa transferência interna (`INTERNAL_TRANSFER`) entre contas `MERCHANT`/`RECIPIENT`, grava Outbox/SSE (`transfer.completed`). (`VIEWER`/`MERCHANT` → `403`). |
 | **Transfers** | `v1.3` | `GET /api/v1/transfers` | JWT | Lista transferências internas paginadas (`PageResponse`), com filtro opcional `accountId`. |
 | **Transfers** | `v1.3` | `GET /api/v1/transfers/{transferId}` | JWT | Consulta detalhes de uma transferência interna por ID. |
+| **Payment Links** | `v1.5` | `POST /api/v1/payment-links` | `X-API-Key` ou JWT (`ADMIN`/`ANALYST`) | Cria Hosted Payment Link com valor fixo em centavos, expiração e limite de usos (`VIEWER` → `403`), audita `PAYMENT_LINK_CREATED`. |
+| **Payment Links** | `v1.5` | `GET /api/v1/payment-links` | JWT ou `X-API-Key` | Lista links paginados com filtros `status`/`merchantId` (tenant-scoped para `MERCHANT`). |
+| **Payment Links** | `v1.5` | `GET /api/v1/payment-links/{id}` | JWT ou `X-API-Key` | Consulta link por ID (validando ownership quando `X-API-Key`). |
+| **Payment Links** | `v1.5` | `GET /api/v1/payment-links/code/{code}` | JWT ou `X-API-Key` | Consulta link pelo código público `code` (validando ownership quando `X-API-Key`). |
+| **Payment Links** | `v1.5` | `PATCH /api/v1/payment-links/{id}/deactivate` | `X-API-Key` (dono) ou JWT (`ADMIN`/`ANALYST`) | Desativa link (`status = DISABLED`), audita `PAYMENT_LINK_DEACTIVATED`. (`VIEWER`/outro merchant → `403`). |
+| **Payment Links** | `v1.5` | `POST /api/v1/payment-links/{code}/checkout` | `X-API-Key` (dono) ou JWT (`ADMIN`/`ANALYST`) + `Idempotency-Key` | Valida link `ACTIVE`/prazo/método/`maxUses` e delega criação idempotente de pagamento (`PaymentService.createPayment`), atualizando `currentUses` se `!replayed`. |
 
 ---
 
-## 4. Payloads JSON Congelados — `v1.0`, `v1.1`, `v1.2`, `v1.3` & `v1.4` (`ledger-core-api`)
+## 4. Payloads JSON Congelados — `v1.0`, `v1.1`, `v1.2`, `v1.3`, `v1.4` & `v1.5` (`ledger-core-api`)
 
 > Os contratos detalhados abaixo correspondem ao arquivo OpenAPI [openapi-ledger-core-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-ledger-core-v1.yaml).
 
@@ -742,7 +752,7 @@ Todas as respostas `4xx` e `5xx` dos serviços Java devem retornar `Content-Type
 
 ### 4.18 Rate Limiting por `X-API-Key` (Token Bucket Redis)
 
-- Aplicado em todas as requisições autenticadas via `X-API-Key` (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `GET /api/v1/payments/{id}`, `POST /api/v1/payments/{id}/refunds`, `GET /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `GET /api/v1/payouts`, `GET /api/v1/payouts/{id}`, `POST /api/v1/disputes`, `GET /api/v1/disputes`, `GET /api/v1/disputes/{disputeId}`).
+- Aplicado em todas as requisições autenticadas via `X-API-Key` (`GET /api/v1/merchants/me`, `POST /api/v1/payments`, `GET /api/v1/payments/{id}`, `POST /api/v1/payments/{id}/refunds`, `GET /api/v1/payments/{id}/refunds`, `POST /api/v1/payouts`, `GET /api/v1/payouts`, `GET /api/v1/payouts/{id}`, `POST /api/v1/disputes`, `GET /api/v1/disputes`, `GET /api/v1/disputes/{disputeId}`, `POST /api/v1/payment-links`, `GET /api/v1/payment-links`, `GET /api/v1/payment-links/{id}`, `GET /api/v1/payment-links/code/{code}`, `PATCH /api/v1/payment-links/{id}/deactivate`, `POST /api/v1/payment-links/{code}/checkout`).
 - **Headers devolvidos em todas as respostas `X-API-Key`:**
   - `X-RateLimit-Limit`: capacidade total do bucket;
   - `X-RateLimit-Remaining`: tokens restantes após o consumo atual (`0` quando bloqueado);
@@ -1168,9 +1178,113 @@ id,createdAt,actorUserId,actorEmail,actorRole,action,resourceType,resourceId,cor
 }
 ```
 
+### 4.27 Hosted Payment Links (`v1.5`)
+
+#### `POST /api/v1/payment-links` (`X-API-Key` ou JWT `ADMIN`/`ANALYST`; `VIEWER` → `403 Forbidden`)
+- **Regras:** `merchantId` obrigatório quando autenticado via JWT (`ADMIN`/`ANALYST`); quando via `X-API-Key`, usa o merchant autenticado (rejeitando `merchantId` divergente com `403 forbidden`). `allowedMethods` deve ser subconjunto não-vazio de `["CARD", "PIX", "BOLETO"]`, `expiresInHours` (`1..720`) e `maxUses` (`> 0`) opcionais.
+- Grava auditoria `PAYMENT_LINK_CREATED` em `operator_audit_logs`.
+
+**Request (`CreatePaymentLinkRequest`):**
+```json
+{
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "title": "Plano Pro Mensal LedgerPulse",
+  "description": "Assinatura mensal gateway enterprise",
+  "amountCents": 19900,
+  "currency": "BRL",
+  "allowedMethods": ["PIX", "CARD"],
+  "maxUses": 50,
+  "expiresInHours": 72
+}
+```
+
+**Response `201 Created` (`PaymentLinkResponse`):**
+```json
+{
+  "id": "a9b8c7d6-1111-4222-8333-444455556666",
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "code": "lp_pay_9k2m7x",
+  "title": "Plano Pro Mensal LedgerPulse",
+  "description": "Assinatura mensal gateway enterprise",
+  "amountCents": 19900,
+  "currency": "BRL",
+  "allowedMethods": ["PIX", "CARD"],
+  "maxUses": 50,
+  "currentUses": 0,
+  "status": "ACTIVE",
+  "expiresAt": "2026-12-05T11:30:00Z",
+  "createdAt": "2026-12-02T11:30:00Z",
+  "updatedAt": "2026-12-02T11:30:00Z"
+}
+```
+
+#### `GET /api/v1/payment-links`, `GET /api/v1/payment-links/{id}` e `GET /api/v1/payment-links/code/{code}` (`ADMIN`/`ANALYST`/`VIEWER`/`MERCHANT`)
+- Para `X-API-Key` (`MERCHANT`), `GET /api/v1/payment-links` é *tenant-scoped* (`merchantId` autenticado) e consultas individuais validam ownership (`403 forbidden` se de outro merchant; `404 resource-not-found` se inexistente).
+- **Query params (`GET /api/v1/payment-links`):** `page` (`0`), `size` (`20`), `status` (`"ACTIVE"` | `"DISABLED"` | `"EXHAUSTED"` | `"EXPIRED"`), `merchantId` (`UUID`).
+
+#### `PATCH /api/v1/payment-links/{id}/deactivate` (`ADMIN` / `ANALYST` / `MERCHANT` dono; `VIEWER` ou outro merchant → `403 Forbidden`)
+- Altera `status` para `"DISABLED"`, grava auditoria `PAYMENT_LINK_DEACTIVATED` e retorna `200 OK` (`PaymentLinkResponse`).
+
+#### `POST /api/v1/payment-links/{code}/checkout` (`X-API-Key` ou JWT `ADMIN`/`ANALYST`; `VIEWER` → `403`; header obrigatório `Idempotency-Key`)
+- Valida link `ACTIVE`, não expirado, `paymentMethod` contido em `allowedMethods` e `maxUses == null || currentUses < maxUses` (`400 validation-error` caso contrário; `403` se `X-API-Key` for de outro merchant).
+- Delega criação para `PaymentService.createPayment`, retorna `201 Created` (`PaymentResponse`, ou `X-Idempotent-Replay: true` no replay idêntico; `409 idempotency-conflict` se divergente), incrementa `currentUses` **somente quando `!replayed`** (marcando `"EXHAUSTED"` ao atingir `maxUses`) e incrementa `ledger_payment_link_checkouts_total{method,status}`.
+
+**Request (`PaymentLinkCheckoutRequest`):**
+```json
+{
+  "payerId": "customer-link-001",
+  "paymentMethod": "PIX"
+}
+```
+- **Response `201 Created`:** retorna `PaymentResponse`.
+
+### 4.28 Gestão Administrativa de Operadores & RBAC (`v1.5`, JWT `ADMIN` exclusivo)
+
+> **RBAC e Segurança:** exclusivo para JWT **`ADMIN`** (`ANALYST`, `VIEWER` e `X-API-Key` recebem `403 Forbidden`). **Proibição estrita:** `passwordHash` nunca é retornado em `OperatorUserResponse`. O `ADMIN` autenticado é impedido de rebaixar a própria role ou inativar a própria conta (`400 validation-error`).
+
+#### `GET /api/v1/admin/users` (JWT `ADMIN`)
+- **Query params opcionais:** `page` (`0`), `size` (`20`), `role` (`"ADMIN"` | `"ANALYST"` | `"VIEWER"`), `status` (`"ACTIVE"` | `"INACTIVE"`).
+- **Response `200 OK` (`PageResponse` de `OperatorUserResponse`):**
+```json
+{
+  "items": [
+    {
+      "id": "11111111-1111-4111-8111-111111111112",
+      "name": "LedgerPulse Analyst",
+      "email": "analyst@ledgerpulse.dev",
+      "role": "ANALYST",
+      "status": "ACTIVE",
+      "createdAt": "2026-11-20T22:00:00Z",
+      "updatedAt": "2026-11-20T22:00:00Z"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+#### `POST /api/v1/admin/users` (JWT `ADMIN`)
+- Gera hash **BCrypt**, rejeita email duplicado com `400 validation-error`, grava auditoria `USER_CREATED` e retorna `201 Created` (`OperatorUserResponse`).
+
+**Request (`CreateOperatorUserRequest`):**
+```json
+{
+  "name": "Auditor Compliance Jr",
+  "email": "compliance@ledgerpulse.dev",
+  "password": "StrongPass@2026",
+  "role": "ANALYST"
+}
+```
+
+#### `PATCH /api/v1/admin/users/{userId}/role` e `PATCH /api/v1/admin/users/{userId}/status` (JWT `ADMIN`; `404` se inexistente)
+- **Request (`PATCH .../role`):** `{ "role": "VIEWER" }` → protege contra auto-rebaixamento do `ADMIN` autenticado (`400 validation-error`), audita `USER_ROLE_CHANGED`, retorna `200 OK` (`OperatorUserResponse`).
+- **Request (`PATCH .../status`):** `{ "status": "INACTIVE" }` → protege contra auto-inativação do `ADMIN` autenticado (`400 validation-error`), audita `USER_STATUS_CHANGED`, retorna `200 OK` (`OperatorUserResponse`).
+
 ---
 
-## 5. Contratos JSON Congelados — `risk-engine-ai` (`:8001`) — Semana 3, `v1.2`, `v1.3` & `v1.4`
+## 5. Contratos JSON Congelados — `risk-engine-ai` (`:8001`) — Semana 3, `v1.2`, `v1.3`, `v1.4` & `v1.5`
 
 > **Especificação OpenAPI (`risk-engine-ai`):** [openapi-risk-engine-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-risk-engine-v1.yaml)  
 > **Fixture de Contrato Cruzado:** [risk-evaluate-contract.json](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/contract-samples/risk-evaluate-contract.json)  
@@ -1199,6 +1313,7 @@ id,createdAt,actorUserId,actorEmail,actorRole,action,resourceType,resourceId,cor
 | `POST /v1/risk/evaluate/batch` | `v1.2` | Avalia risco em lote (`1..50` itens) retornando resumo estatístico e decisões em `snake_case`. | `200 OK` |
 | `POST /v1/risk/explain` | `v1.3` | Avalia pagamento e retorna decomposição completa (RF, IsolationForest, regras e features) em `snake_case`. | `200 OK` |
 | `POST /v1/risk/simulate-thresholds` | `v1.4` | Simula impacto *what-if* de novos thresholds de `REVIEW` e `BLOCK` em um lote (`1..50` itens) em `snake_case`. | `200 OK` |
+| `POST /v1/risk/drift-check` | `v1.5` | Verifica *feature drift* (`5..100` itens) contra baseline de treino e severidade (`LOW`/`MEDIUM`/`HIGH`) em `snake_case`. | `200 OK` |
 | `GET /metrics` | `v1.0` | Métricas Prometheus/OpenMetrics do serviço Python. | `200 OK` |
 
 #### `GET /health` (`200 OK`)
@@ -1507,26 +1622,81 @@ Reflete os thresholds e regras determinísticas de `app/config.py` e `app/scorin
 }
 ```
 
+### 5.6 Detecção de *Feature Drift* (`v1.5` · `POST /v1/risk/drift-check` em `snake_case`)
+
+- **Request (`RiskDriftCheckRequest`, `X-Correlation-Id` opcional):**
+  - `items`: lista de `5` a `100` transações no formato `RiskEvaluateRequest` (`amount_cents` inteiro estrito `> 0`).
+- Compara médias observadas da amostra contra o *baseline* de treino nas 5 métricas (`amount_cents`, `velocity_1h`, `account_age_days`, `foreign_ip_rate`, `night_tx_rate`) e retorna `overall_severity` (`"LOW"` | `"MEDIUM"` | `"HIGH"`), incrementando **`risk_drift_checks_total{severity}`** em `GET /metrics`.
+
+**Response `200 OK` (`RiskDriftCheckResponse`):**
+```json
+{
+  "sample_size": 10,
+  "model_version": "v1.0.0",
+  "drift_detected": true,
+  "overall_severity": "HIGH",
+  "feature_metrics": [
+    {
+      "feature": "amount_cents",
+      "baseline_mean": 48500.0,
+      "observed_mean": 185000.0,
+      "shift_score": 2.81,
+      "drifted": true
+    },
+    {
+      "feature": "velocity_1h",
+      "baseline_mean": 1.6,
+      "observed_mean": 6.4,
+      "shift_score": 2.15,
+      "drifted": true
+    },
+    {
+      "feature": "account_age_days",
+      "baseline_mean": 210.0,
+      "observed_mean": 4.2,
+      "shift_score": 1.98,
+      "drifted": true
+    },
+    {
+      "feature": "foreign_ip_rate",
+      "baseline_mean": 0.03,
+      "observed_mean": 0.80,
+      "shift_score": 3.12,
+      "drifted": true
+    },
+    {
+      "feature": "night_tx_rate",
+      "baseline_mean": 0.12,
+      "observed_mean": 0.90,
+      "shift_score": 2.40,
+      "drifted": true
+    }
+  ]
+}
+```
+
 ---
 
-## 6. Contratos JSON Congelados — `webhook-dispatcher` (`:8082`) — Semana 4, `v1.2`, `v1.3` & `v1.4`
+## 6. Contratos JSON Congelados — `webhook-dispatcher` (`:8082`) — Semana 4, `v1.2`, `v1.3`, `v1.4` & `v1.5`
 
 > **Especificação OpenAPI (`webhook-dispatcher`):** [openapi-webhook-dispatcher-v1.yaml](file:///C:/Users/aliss/OneDrive/Documentos/AlissonDev/Estudo_Java/ProjetosGitHub/ledgerpulse-platform/docs/contracts/openapi-webhook-dispatcher-v1.yaml)  
-> **Regra de Naming e Segurança:** todos os JSONs em **`camelCase`**, erros em RFC 7807 `ProblemDetail` (`application/problem+json`), parâmetro de rota oficial **`{deliveryId}`** para replay individual de DLQ (`{endpointId}` para lifecycle/rotação/`test-ping`/`stats`) e **proibição de expor o `secret` em texto puro** em `GET`/`POST /endpoints` (apenas `secretPreview`). **Exceção explícita (`one-time reveal`):** `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` exibe o novo `signingSecret` recém-gerado (`whsec_<64 hex>`) uma única vez na resposta da rotação administrativa.
+> **Regra de Naming e Segurança:** todos os JSONs em **`camelCase`**, erros em RFC 7807 `ProblemDetail` (`application/problem+json`), parâmetro de rota oficial **`{deliveryId}`** para consulta/replay individual de DLQ (`{endpointId}` para lifecycle/rotação/`subscriptions`/`test-ping`/`stats`) e **proibição de expor o `secret` em texto puro** em `GET`/`POST /endpoints` (apenas `secretPreview`). **Exceção explícita (`one-time reveal`):** `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` exibe o novo `signingSecret` recém-gerado (`whsec_<64 hex>`) uma única vez na resposta da rotação administrativa.
 
 ### 6.1 Mapa de Endpoints — `webhook-dispatcher`
 
 | Método & Rota | Auth / Role | Resumo |
 | :--- | :--- | :--- |
 | `GET /api/v1/health` | Público | Status operacional, versão e indicação de Virtual Threads habilitadas. |
-| `POST /api/v1/webhooks/endpoints` | JWT (`ADMIN`) | Cadastra URL de destino e *secret* HMAC-SHA256 de um merchant (`201 Created`). |
+| `POST /api/v1/webhooks/endpoints` | JWT (`ADMIN`) | Cadastra URL de destino, *secret* HMAC-SHA256 e `subscribedEvents` opcional de um merchant (`201 Created`). |
 | `GET /api/v1/webhooks/endpoints` | JWT | Lista endpoints cadastrados paginados (`PageResponse`), com filtros opcionais `merchantId` e `status`. |
 | `PATCH /api/v1/webhooks/endpoints/{endpointId}/status` | JWT (`ADMIN`) | Alterna status operacional de um endpoint entre `ACTIVE` e `PAUSED` (`v1.2`). |
 | `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` | JWT (`ADMIN`) | Rotaciona o segredo HMAC via `SecureRandom` (`whsec_<64 hex>`) com *one-time reveal* do `signingSecret` (`v1.2`). |
+| `PUT /api/v1/webhooks/endpoints/{endpointId}/subscriptions` | JWT (`ADMIN`) | Atualiza filtro `subscribedEvents` (`[]` = wildcard todos os eventos) (`404` se inexistente) (`v1.5`). |
 | `POST /api/v1/webhooks/endpoints/{endpointId}/test-ping` | JWT (`ADMIN`/`ANALYST`) | Envia HTTP POST sintético assinado via HMAC (`eventType = "webhook.ping"`) em Virtual Thread sem gravar delivery/DLQ (`v1.3`). |
 | `GET /api/v1/webhooks/endpoints/{endpointId}/stats` | JWT | Retorna métricas agregadas e latência média das entregas de um endpoint (`404` se inexistente) (`v1.4`). |
 | `GET /api/v1/webhooks/deliveries` | JWT | Lista entregas paginadas (`PageResponse`) com histórico detalhado de `attempts`, latência, status HTTP e assinatura HMAC. |
 | `GET /api/v1/webhooks/deliveries/export.csv` | JWT | Exporta histórico de entregas em `text/csv; charset=UTF-8` com filtros opcionais (`status`, `merchantId`, `eventType`) (`v1.4`). |
+| `GET /api/v1/webhooks/deliveries/{deliveryId}` | JWT | Consulta detalhes completos de uma entrega por ID incluindo histórico de `attempts` (`404` se inexistente) (`v1.5`). |
 | `GET /api/v1/webhooks/summary` | JWT | Retorna contadores consolidados de endpoints, entregas por status e latência média (`v1.3`). |
 | `POST /api/v1/webhooks/dlq/{deliveryId}/replay` | JWT (`ADMIN`/`ANALYST`) | Reenfileira/executa replay imediato de uma entrega em estado `DLQ` (`409 invalid-delivery-state` caso não esteja em `DLQ`, `404` se inexistente). |
 | `POST /api/v1/webhooks/dlq/replay-batch` | JWT (`ADMIN`/`ANALYST`) | Executa replay em lote (até `limit` `1..100`, default `25`) de entregas em estado `DLQ` (`v1.2`). |
@@ -1551,6 +1721,7 @@ Reflete os thresholds e regras determinísticas de `app/config.py` e `app/scorin
 
 - Token com role `ANALYST` ou `VIEWER` no `POST` → `403 Forbidden` (`forbidden`).
 - **Nunca** retornar `secret` em texto puro na resposta (retornar apenas `secretPreview`, ex.: `"whsec_****2026"`).
+- **`subscribedEvents` (`v1.5`, opcional):** lista de tipos de evento assinados (ex.: `["payment.settled", "dispute.opened"]`). Quando omitido, `null` ou `[]` (*wildcard*), o endpoint recebe **todos** os eventos publicados no RabbitMQ (`subscribed_events = NULL` na tabela `webhooks.webhook_endpoints`).
 
 **Request (`POST /api/v1/webhooks/endpoints`):**
 ```json
@@ -1558,7 +1729,8 @@ Reflete os thresholds e regras determinísticas de `app/config.py` e `app/scorin
   "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
   "targetUrl": "http://localhost:8082/api/v1/sink/test",
   "secret": "whsec_ledgerpulse_dev_secret_2026",
-  "description": "Merchant Webhook Sink Local"
+  "description": "Merchant Webhook Sink Local",
+  "subscribedEvents": ["payment.settled", "dispute.opened"]
 }
 ```
 
@@ -1571,6 +1743,7 @@ Reflete os thresholds e regras determinísticas de `app/config.py` e `app/scorin
   "secretPreview": "whsec_****2026",
   "description": "Merchant Webhook Sink Local",
   "status": "ACTIVE",
+  "subscribedEvents": ["payment.settled", "dispute.opened"],
   "createdAt": "2026-11-23T12:00:00Z",
   "updatedAt": "2026-11-23T12:00:00Z"
 }
@@ -1589,6 +1762,7 @@ Reflete os thresholds e regras determinísticas de `app/config.py` e `app/scorin
       "secretPreview": "whsec_****2026",
       "description": "Merchant Webhook Sink Local",
       "status": "ACTIVE",
+      "subscribedEvents": ["payment.settled", "dispute.opened"],
       "createdAt": "2026-11-23T12:00:00Z",
       "updatedAt": "2026-11-23T12:00:00Z"
     }
@@ -1869,5 +2043,70 @@ deliveryId,eventId,eventType,merchantId,endpointId,status,attemptCount,maxAttemp
   "successRatePercent": 95.0,
   "averageLatencyMs": 14.2,
   "lastDeliveredAt": "2026-12-01T11:30:00Z"
+}
+```
+
+### 6.10 Filtros de Subscrição por Evento & Consulta Individual de Delivery (`v1.5`)
+
+1. **`PUT /api/v1/webhooks/endpoints/{endpointId}/subscriptions` (JWT `ADMIN`):**
+   - `401 Unauthorized` sem JWT; `403 Forbidden` para `ANALYST`, `VIEWER` ou `MERCHANT`; `404 Not Found` se `{endpointId}` não existir; `400 Bad Request` (`validation-error`) se `subscribedEvents` estiver ausente ou inválido.
+   - **Semântica:** enviar `[]` reativa o modo *wildcard* (endpoint recebe **todos** os eventos; persistido como `subscribed_events = NULL` na tabela `webhooks.webhook_endpoints`). Quando não vazio, eventos não listados são filtrados antes do despacho HTTP e incrementam `webhook_subscription_filtered_total{eventType="<tipo>"}`.
+
+**Request (`UpdateWebhookSubscriptionsRequest`):**
+```json
+{
+  "subscribedEvents": ["payment.settled", "dispute.opened"]
+}
+```
+
+**Response `200 OK` (`WebhookEndpointResponse`):**
+```json
+{
+  "id": "33333333-3333-4333-8333-333333333333",
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "targetUrl": "http://localhost:8082/api/v1/sink/test",
+  "secretPreview": "whsec_****2026",
+  "description": "Merchant Webhook Sink Local",
+  "status": "ACTIVE",
+  "subscribedEvents": ["payment.settled", "dispute.opened"],
+  "createdAt": "2026-11-23T12:00:00Z",
+  "updatedAt": "2026-12-02T09:00:00Z"
+}
+```
+
+2. **`GET /api/v1/webhooks/deliveries/{deliveryId}` (JWT autenticado):**
+   - `401 Unauthorized` sem JWT; `404 Not Found` (`delivery-not-found`) se `{deliveryId}` não existir.
+   - Retorna o registro detalhado de entrega (`WebhookDeliveryResponse`), incluindo o array ordenado `attempts`.
+
+**Response `200 OK` (`WebhookDeliveryResponse`):**
+```json
+{
+  "id": "44444444-4444-4444-8444-444444444444",
+  "eventId": "6f32c9d4-9b7a-44ea-bf8f-5b3a91e83f11",
+  "eventType": "payment.settled",
+  "merchantId": "7b92c3e0-1f42-4876-a1e2-901283471234",
+  "endpointId": "33333333-3333-4333-8333-333333333333",
+  "targetUrl": "http://localhost:8082/api/v1/sink/test",
+  "correlationId": "corr-1732363200",
+  "status": "DELIVERED",
+  "attemptCount": 1,
+  "maxAttempts": 3,
+  "lastHttpStatus": 200,
+  "lastLatencyMs": 14,
+  "lastError": null,
+  "signatureHeader": "t=1732363201,v1=0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a",
+  "createdAt": "2026-11-23T12:00:01Z",
+  "updatedAt": "2026-11-23T12:00:01Z",
+  "deliveredAt": "2026-11-23T12:00:01Z",
+  "attempts": [
+    {
+      "attemptNumber": 1,
+      "httpStatus": 200,
+      "latencyMs": 14,
+      "signatureHeader": "t=1732363201,v1=0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a",
+      "errorMessage": null,
+      "attemptedAt": "2026-11-23T12:00:01Z"
+    }
+  ]
 }
 ```

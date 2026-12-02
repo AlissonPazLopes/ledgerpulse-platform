@@ -28,13 +28,13 @@ class FlywayMigrationsTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void shouldApplyV1ThroughV10AndCreateAllCoreTablesAndPerformanceIndexes() {
+    void shouldApplyV1ThroughV11AndCreateAllCoreTablesAndPerformanceIndexes() {
         List<String> appliedVersions = Arrays.stream(flyway.info().applied())
                 .map(MigrationInfo::getVersion)
                 .map(Object::toString)
                 .toList();
 
-        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+        assertThat(appliedVersions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
 
         List<String> tables = jdbcTemplate.queryForList(
                 """
@@ -61,7 +61,8 @@ class FlywayMigrationsTest {
                 "payouts",
                 "disputes",
                 "internal_transfers",
-                "operator_audit_logs"
+                "operator_audit_logs",
+                "payment_links"
         );
 
         List<String> indexes = jdbcTemplate.queryForList(
@@ -87,7 +88,9 @@ class FlywayMigrationsTest {
                 "idx_internal_transfers_dest_created",
                 "idx_audit_logs_created",
                 "idx_audit_logs_action_created",
-                "idx_audit_logs_resource"
+                "idx_audit_logs_resource",
+                "idx_payment_links_merchant_created",
+                "idx_payment_links_code"
         );
     }
 
@@ -115,6 +118,7 @@ class FlywayMigrationsTest {
         assertBigintColumn("disputes", "amount_cents");
         assertBigintColumn("disputes", "dispute_fee_cents");
         assertBigintColumn("internal_transfers", "amount_cents");
+        assertBigintColumn("payment_links", "amount_cents");
 
         Integer updatedAtInLedgerTx = jdbcTemplate.queryForObject(
                 """

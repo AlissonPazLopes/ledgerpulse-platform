@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -64,6 +65,15 @@ public class WebhookManagementController {
             @Valid @RequestBody UpdateWebhookEndpointStatusRequest request
     ) {
         return ResponseEntity.ok(managementService.updateEndpointStatus(endpointId, request));
+    }
+
+    @PutMapping("/endpoints/{endpointId}/subscriptions")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<WebhookEndpointResponse> updateEndpointSubscriptions(
+            @PathVariable UUID endpointId,
+            @Valid @RequestBody UpdateWebhookSubscriptionsRequest request
+    ) {
+        return ResponseEntity.ok(managementService.updateEndpointSubscriptions(endpointId, request));
     }
 
     @PostMapping("/endpoints/{endpointId}/rotate-secret")
@@ -115,6 +125,11 @@ public class WebhookManagementController {
                 .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ledgerpulse-webhook-deliveries.csv\"")
                 .body(csv);
+    }
+
+    @GetMapping("/deliveries/{deliveryId}")
+    public ResponseEntity<WebhookDeliveryResponse> getDeliveryById(@PathVariable UUID deliveryId) {
+        return ResponseEntity.ok(managementService.getDeliveryById(deliveryId));
     }
 
     @PostMapping("/dlq/{deliveryId}/replay")

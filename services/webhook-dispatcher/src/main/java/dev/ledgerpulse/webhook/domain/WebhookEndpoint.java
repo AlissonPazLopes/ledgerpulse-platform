@@ -10,11 +10,17 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
 @Table(name = "webhook_endpoints", schema = "webhooks")
 public class WebhookEndpoint {
+
+    private static final int MAX_SUBSCRIBED_EVENTS_LENGTH = 500;
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -36,6 +42,9 @@ public class WebhookEndpoint {
     @Column(name = "status", nullable = false, length = 20)
     private WebhookEndpointStatus status;
 
+    @Column(name = "subscribed_events", length = 500)
+    private String subscribedEvents;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -53,12 +62,25 @@ public class WebhookEndpoint {
             String description,
             WebhookEndpointStatus status
     ) {
+        this(id, merchantId, targetUrl, signingSecret, description, status, null);
+    }
+
+    public WebhookEndpoint(
+            UUID id,
+            UUID merchantId,
+            String targetUrl,
+            String signingSecret,
+            String description,
+            WebhookEndpointStatus status,
+            List<String> subscribedEvents
+    ) {
         this.id = id;
         this.merchantId = merchantId;
         this.targetUrl = targetUrl;
         this.signingSecret = signingSecret;
         this.description = description;
         this.status = status == null ? WebhookEndpointStatus.ACTIVE : status;
+        updateSubscribedEvents(subscribedEvents);
     }
 
     @PrePersist
@@ -106,6 +128,49 @@ public class WebhookEndpoint {
             throw new IllegalArgumentException("signingSecret não pode ser vazio");
         }
         this.signingSecret = newSigningSecret.trim();
+    }
+
+    public List<String> getSubscribedEventsList() {
+        if (this.subscribedEvents == null || this.subscribedEvents.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(this.subscribedEvents.split(","))
+                .map(String::trim)
+                .filter(item -> !item.isEmpty())
+                .toList();
+    }
+
+    public void updateSubscribedEvents(List<String> events) {
+        if (events == null || events.isEmpty()) {
+            this.subscribedEvents = null;
+            return;
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String raw : events) {
+            if (raw == null || raw.isBlank()) {
+                throw new IllegalArgumentException("subscribedEvents não pode conter valor vazio");
+            }
+            String trimmed = raw.trim();
+            if (trimmed.indexOf(',') >= 0) {
+                throw new IllegalArgumentException("Tipo de evento não pode conter vírgula");
+            }
+            normalized.add(trimmed);
+        }
+        String joined = String.join(",", normalized);
+        if (joined.length() > MAX_SUBSCRIBED_EVENTS_LENGTH) {
+            throw new IllegalArgumentException("subscribedEvents excede o limite de 500 caracteres");
+        }
+        this.subscribedEvents = joined;
+    }
+
+    public boolean subscribesTo(String eventType) {
+        if (this.subscribedEvents == null || this.subscribedEvents.isBlank()) {
+            return true;
+        }
+        if (eventType == null || eventType.isBlank()) {
+            return false;
+        }
+        return getSubscribedEventsList().contains(eventType.trim());
     }
 
     public UUID getId() {

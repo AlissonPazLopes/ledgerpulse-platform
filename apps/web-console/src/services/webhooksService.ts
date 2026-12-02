@@ -16,6 +16,7 @@ import type {
   SinkMode,
   SinkModeResponse,
   UpdateWebhookEndpointStatusRequest,
+  UpdateWebhookSubscriptionsRequest,
   WebhookDelivery,
   WebhookDeliveryStatus,
   WebhookEndpoint,
@@ -170,6 +171,29 @@ export const webhooksService = {
   getEndpointStats(endpointId: string): Promise<WebhookEndpointStats> {
     return httpClient.get<WebhookEndpointStats>(
       `/api/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/stats`,
+      {
+        service: 'webhook',
+      },
+    );
+  },
+
+  updateEndpointSubscriptions(
+    endpointId: string,
+    subscribedEvents: string[],
+  ): Promise<WebhookEndpoint> {
+    const payload: UpdateWebhookSubscriptionsRequest = { subscribedEvents };
+    return httpClient.put<WebhookEndpoint>(
+      `/api/v1/webhooks/endpoints/${encodeURIComponent(endpointId)}/subscriptions`,
+      payload,
+      {
+        service: 'webhook',
+      },
+    );
+  },
+
+  getDeliveryById(deliveryId: string): Promise<WebhookDelivery> {
+    return httpClient.get<WebhookDelivery>(
+      `/api/v1/webhooks/deliveries/${encodeURIComponent(deliveryId)}`,
       {
         service: 'webhook',
       },

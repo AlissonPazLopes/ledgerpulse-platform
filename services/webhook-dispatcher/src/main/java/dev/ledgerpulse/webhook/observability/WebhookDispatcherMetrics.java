@@ -84,4 +84,13 @@ public class WebhookDispatcherMetrics {
                 .register(meterRegistry)
                 .increment();
     }
+
+    public void recordSubscriptionFiltered(String eventType) {
+        String eventTypeTag = (eventType != null && !eventType.isBlank()) ? eventType.trim() : "unknown";
+        Counter.builder("webhook_subscription_filtered_total")
+                .description("Total webhook deliveries suppressed because endpoint subscribedEvents filter excludes eventType")
+                .tag("eventType", eventTypeTag)
+                .register(meterRegistry)
+                .increment();
+    }
 }

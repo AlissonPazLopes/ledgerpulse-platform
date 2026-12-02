@@ -9,11 +9,13 @@ import {
   FileCheck2,
   Gavel,
   LayoutDashboard,
+  Link2,
   LogOut,
   Menu,
   Receipt,
   Scale,
   ShieldAlert,
+  Users,
   Webhook,
   X,
 } from 'lucide-react';
@@ -74,6 +76,12 @@ const NAV_ITEMS: NavItem[] = [
     icon: CreditCard,
   },
   {
+    to: '/payment-links',
+    label: 'Payment Links',
+    subtitle: 'Links Hosted & Checkout',
+    icon: Link2,
+  },
+  {
     to: '/payments',
     label: 'Pagamentos & Estornos',
     subtitle: 'Splits & Refunds',
@@ -96,6 +104,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Auditoria & Outbox',
     subtitle: 'Trilha Admin & Replay',
     icon: ClipboardList,
+  },
+  {
+    to: '/operators',
+    label: 'Operadores & RBAC',
+    subtitle: 'Usuários & Permissões',
+    icon: Users,
   },
 ];
 

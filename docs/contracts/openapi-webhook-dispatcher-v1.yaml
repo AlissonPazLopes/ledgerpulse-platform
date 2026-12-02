@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: LedgerPulse Webhook Dispatcher API
-  version: "1.4.0"
+  version: "1.5.0"
   description: >
     Contrato REST v1 oficial do microsserviço `webhook-dispatcher` (Java 21 + Virtual Threads + Spring Boot 3.3+ + Spring AMQP).
-    Congelado para Semana 4 (`v1.0`), estendido na `v1.2` com lifecycle de endpoints (`ACTIVE`/`PAUSED`), rotação administrativa de segredo HMAC e replay DLQ em lote, na `v1.3` com `test-ping` assinado HMAC e resumo operacional (`/webhooks/summary`), e na `v1.4` com exportação CSV de entregas e estatísticas por endpoint.
+    Congelado para Semana 4 (`v1.0`), estendido na `v1.2` com lifecycle de endpoints (`ACTIVE`/`PAUSED`), rotação administrativa de segredo HMAC e replay DLQ em lote, na `v1.3` com `test-ping` assinado HMAC e resumo operacional (`/webhooks/summary`), na `v1.4` com exportação CSV de entregas e estatísticas por endpoint, e na `v1.5` com filtros de subscrição por evento (`subscribedEvents`) e consulta individual de delivery (`/webhooks/deliveries/{deliveryId}`).
     Segurança: `GET`/`POST /endpoints` nunca retornam segredo em texto puro (apenas `secretPreview`). Exceção explícita (`one-time reveal`): `POST /api/v1/webhooks/endpoints/{endpointId}/rotate-secret` exibe o `signingSecret` recém-gerado (`whsec_<64 hex>`) uma única vez na resposta da rotação.
 servers:
   - url: http://localhost:8082
@@ -160,6 +160,43 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/webhooks/endpoints/{endpointId}/subscriptions:
+    put:
+      tags:
+        - Webhook Endpoints
+      summary: Atualiza filtro de eventos subscritos (subscribedEvents) do endpoint (`[]` = wildcard todos os eventos) (ADMIN, v1.5)
+      operationId: updateWebhookEndpointSubscriptions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: endpointId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWebhookSubscriptionsRequest"
+      responses:
+        "200":
+          description: Subscrições de eventos atualizadas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpointResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/webhooks/endpoints/{endpointId}/test-ping:
     post:
       tags:
@@ -302,6 +339,33 @@ paths:
                 example: "deliveryId,eventId,eventType,merchantId,endpointId,status,attemptCount,maxAttempts,lastHttpStatus,lastLatencyMs,correlationId,createdAt,deliveredAt\n"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /api/v1/webhooks/deliveries/{deliveryId}:
+    get:
+      tags:
+        - Webhook Deliveries & DLQ
+      summary: Consulta detalhes completos de uma entrega de webhook por ID incluindo histórico de attempts (JWT, v1.5)
+      operationId: getWebhookDeliveryById
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CorrelationIdHeader"
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detalhes completos da entrega e tentativas HMAC
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/webhooks/dlq/{deliveryId}/replay:
     post:
       tags:
@@ -600,6 +664,16 @@ components:
             - string
             - "null"
           maxLength: 255
+        subscribedEvents:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: Lista opcional de routing keys subscritas; null ou vazio [] equivale a wildcard (todos os eventos) (`v1.5`)
+          example:
+            - payment.settled
+            - dispute.opened
     WebhookEndpointResponse:
       type: object
       required:
@@ -608,6 +682,7 @@ components:
         - targetUrl
         - secretPreview
         - status
+        - subscribedEvents
         - createdAt
         - updatedAt
       properties:
@@ -630,12 +705,31 @@ components:
             - "null"
         status:
           $ref: "#/components/schemas/WebhookEndpointStatus"
+        subscribedEvents:
+          type: array
+          items:
+            type: string
+          description: Lista de eventos subscritos (`[]` = wildcard recebendo todos os eventos) (`v1.5`)
+          example: []
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+    UpdateWebhookSubscriptionsRequest:
+      type: object
+      required:
+        - subscribedEvents
+      properties:
+        subscribedEvents:
+          type: array
+          items:
+            type: string
+          description: Lista de routing keys permitidas (`[]` restaura wildcard todos os eventos)
+          example:
+            - payment.settled
+            - transfer.completed
     WebhookEndpointPageResponse:
       type: object
       required:
