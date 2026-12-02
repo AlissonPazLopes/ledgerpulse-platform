@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.util.List;
 import java.util.UUID;
 
 public record CreateWebhookEndpointRequest(
@@ -19,6 +20,16 @@ public record CreateWebhookEndpointRequest(
         String secret,
 
         @Size(max = 255, message = "description deve ter no máximo 255 caracteres")
-        String description
+        String description,
+
+        List<String> subscribedEvents
 ) {
+    public CreateWebhookEndpointRequest(
+            UUID merchantId,
+            String targetUrl,
+            String secret,
+            String description
+    ) {
+        this(merchantId, targetUrl, secret, description, null);
+    }
 }

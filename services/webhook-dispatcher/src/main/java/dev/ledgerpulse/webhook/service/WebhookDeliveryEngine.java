@@ -340,6 +340,17 @@ public class WebhookDeliveryEngine {
 
         List<PreparedDelivery> prepared = new ArrayList<>(activeEndpoints.size());
         for (WebhookEndpoint endpoint : activeEndpoints) {
+            if (!endpoint.subscribesTo(event.eventType())) {
+                metrics.recordSubscriptionFiltered(event.eventType());
+                log.debug(
+                        "Endpoint {} filtrou evento {} (eventType={}) por subscribedEvents={}",
+                        endpoint.getId(),
+                        event.eventId(),
+                        event.eventType(),
+                        endpoint.getSubscribedEventsList()
+                );
+                continue;
+            }
             PreparedDelivery work = transactionTemplate.execute(status -> {
                 WebhookDelivery delivery = deliveryRepository
                         .findByEventIdAndEndpointId(event.eventId(), endpoint.getId())

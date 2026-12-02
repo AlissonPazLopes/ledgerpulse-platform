@@ -6,6 +6,7 @@ import dev.ledgerpulse.webhook.api.CreateWebhookEndpointRequest;
 import dev.ledgerpulse.webhook.api.DlqReplayResponse;
 import dev.ledgerpulse.webhook.api.RotateWebhookSecretResponse;
 import dev.ledgerpulse.webhook.api.UpdateWebhookEndpointStatusRequest;
+import dev.ledgerpulse.webhook.api.UpdateWebhookSubscriptionsRequest;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryAttemptResponse;
 import dev.ledgerpulse.webhook.api.WebhookDeliveryResponse;
 import dev.ledgerpulse.webhook.api.WebhookEndpointResponse;
@@ -88,6 +89,20 @@ public class WebhookManagementService {
                 description,
                 WebhookEndpointStatus.ACTIVE
         );
+        applySubscribedEvents(endpoint, request.subscribedEvents());
+        WebhookEndpoint saved = endpointRepository.saveAndFlush(endpoint);
+        return toEndpointResponse(saved);
+    }
+
+    @Transactional
+    public WebhookEndpointResponse updateEndpointSubscriptions(
+            UUID endpointId,
+            UpdateWebhookSubscriptionsRequest request
+    ) {
+        WebhookEndpoint endpoint = endpointRepository.findById(endpointId)
+                .orElseThrow(() -> new ResourceNotFoundException("Endpoint webhook não encontrado: " + endpointId));
+
+        applySubscribedEvents(endpoint, request.subscribedEvents());
         WebhookEndpoint saved = endpointRepository.saveAndFlush(endpoint);
         return toEndpointResponse(saved);
     }
@@ -268,6 +283,23 @@ public class WebhookManagementService {
     }
 
     @Transactional(readOnly = true)
+    public WebhookDeliveryResponse getDeliveryById(UUID deliveryId) {
+        WebhookDelivery delivery = deliveryRepository.findById(deliveryId)
+                .orElseThrow(() -> new ResourceNotFoundException("Entrega webhook não encontrada: " + deliveryId));
+
+        String targetUrl = endpointRepository.findById(delivery.getEndpointId())
+                .map(WebhookEndpoint::getTargetUrl)
+                .orElse("");
+        List<WebhookDeliveryAttemptResponse> attempts = attemptRepository
+                .findByDeliveryIdOrderByAttemptNumberAsc(deliveryId)
+                .stream()
+                .map(this::toAttemptResponse)
+                .toList();
+
+        return toDeliveryResponse(delivery, targetUrl, attempts);
+    }
+
+    @Transactional(readOnly = true)
     public String exportDeliveriesCsv(
             WebhookDeliveryStatus status,
             UUID merchantId,
@@ -438,6 +470,17 @@ public class WebhookManagementService {
         }
     }
 
+    private void applySubscribedEvents(WebhookEndpoint endpoint, List<String> subscribedEvents) {
+        try {
+            endpoint.updateSubscribedEvents(subscribedEvents);
+        } catch (IllegalArgumentException ex) {
+            throw new DomainValidationException(
+                    ex.getMessage(),
+                    List.of(new ValidationFieldError("subscribedEvents", ex.getMessage()))
+            );
+        }
+    }
+
     private WebhookEndpointResponse toEndpointResponse(WebhookEndpoint endpoint) {
         return new WebhookEndpointResponse(
                 endpoint.getId(),
@@ -446,6 +489,7 @@ public class WebhookManagementService {
                 endpoint.getMaskedSecretPreview(),
                 endpoint.getDescription(),
                 endpoint.getStatus(),
+                endpoint.getSubscribedEventsList(),
                 endpoint.getCreatedAt(),
                 endpoint.getUpdatedAt()
         );
