@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 PaymentMethodCode = Literal["CARD", "PIX", "BOLETO"]
 RiskDecisionCode = Literal["APPROVE", "REVIEW", "BLOCK"]
+DriftSeverityCode = Literal["LOW", "MEDIUM", "HIGH"]
 ReasonCode = Literal[
     "VELOCITY_SPIKE",
     "HIGH_TICKET_NEW_ACCOUNT",
@@ -199,3 +200,25 @@ class RiskThresholdSimulationResponse(BaseModel):
     candidate_policy: PolicyThresholdDistribution
     delta: PolicyThresholdDelta
     changed_decisions_count: Annotated[int, Field(ge=0)]
+
+
+class FeatureDriftMetric(BaseModel):
+    feature: str
+    baseline_mean: float
+    observed_mean: float
+    shift_score: Annotated[float, Field(ge=0.0)]
+    drifted: bool
+
+
+class RiskDriftCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: Annotated[list[RiskEvaluateRequest], Field(min_length=5, max_length=100)]
+
+
+class RiskDriftCheckResponse(BaseModel):
+    sample_size: Annotated[int, Field(ge=5, le=100)]
+    model_version: str
+    drift_detected: bool
+    overall_severity: DriftSeverityCode
+    feature_metrics: list[FeatureDriftMetric]

@@ -5,6 +5,7 @@ import time
 from fastapi import APIRouter, Header, Response
 
 from app.config import ALGORITHM_NAME, BLOCK_THRESHOLD, REVIEW_THRESHOLD
+from app.ml.baseline import compute_feature_drift
 from app.ml.model_loader import load_model_bundle
 from app.schemas import (
     ModelInfoResponse,
@@ -13,6 +14,8 @@ from app.schemas import (
     RiskBatchEvaluateRequest,
     RiskBatchEvaluateResponse,
     RiskDecisionCode,
+    RiskDriftCheckRequest,
+    RiskDriftCheckResponse,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
     RiskExplainResponse,
@@ -36,6 +39,11 @@ _DECISION_COUNTS: dict[str, int] = {
 _BATCH_EVALUATION_COUNT = 0
 _EXPLAIN_COUNT = 0
 _THRESHOLD_SIMULATION_COUNT = 0
+_DRIFT_SEVERITY_COUNTS: dict[str, int] = {
+    "LOW": 0,
+    "MEDIUM": 0,
+    "HIGH": 0,
+}
 _HISTOGRAM_BUCKETS: tuple[tuple[str, float], ...] = (
     ("0.005", 0.005),
     ("0.01", 0.01),
@@ -78,6 +86,11 @@ def _record_threshold_simulation_metric() -> None:
     global _THRESHOLD_SIMULATION_COUNT
     with _METRICS_LOCK:
         _THRESHOLD_SIMULATION_COUNT += 1
+
+
+def _record_drift_check_metric(severity: str) -> None:
+    with _METRICS_LOCK:
+        _DRIFT_SEVERITY_COUNTS[severity] = _DRIFT_SEVERITY_COUNTS.get(severity, 0) + 1
 
 
 def _classify_score(
@@ -275,6 +288,30 @@ def simulate_thresholds(
     )
 
 
+@router.post("/v1/risk/drift-check", response_model=RiskDriftCheckResponse, tags=["Risk"])
+def check_feature_drift(
+    payload: RiskDriftCheckRequest,
+    x_correlation_id: str | None = Header(default=None, alias="X-Correlation-Id"),
+) -> RiskDriftCheckResponse:
+    bundle = load_model_bundle()
+    drift_detected, overall_severity, feature_metrics = compute_feature_drift(payload.items)
+    _record_drift_check_metric(overall_severity)
+    logger.info(
+        "Checked feature drift sample_size=%d drift_detected=%s severity=%s correlationId=%s",
+        len(payload.items),
+        drift_detected,
+        overall_severity,
+        x_correlation_id or "",
+    )
+    return RiskDriftCheckResponse(
+        sample_size=len(payload.items),
+        model_version=str(bundle.metadata["modelVersion"]),
+        drift_detected=drift_detected,
+        overall_severity=overall_severity,
+        feature_metrics=feature_metrics,
+    )
+
+
 @router.get("/metrics", tags=["Observability"])
 def get_metrics() -> Response:
     bundle = load_model_bundle()
@@ -283,6 +320,7 @@ def get_metrics() -> Response:
         batch_count = _BATCH_EVALUATION_COUNT
         explain_count = _EXPLAIN_COUNT
         simulation_count = _THRESHOLD_SIMULATION_COUNT
+        drift_counts = dict(_DRIFT_SEVERITY_COUNTS)
         bucket_counts = dict(_LATENCY_BUCKET_COUNTS)
         latency_sum = _LATENCY_SUM_SECONDS
         latency_count = _LATENCY_COUNT
@@ -307,6 +345,12 @@ def get_metrics() -> Response:
         "# HELP risk_threshold_simulations_total Total what-if threshold simulation requests",
         "# TYPE risk_threshold_simulations_total counter",
         f"risk_threshold_simulations_total {simulation_count}",
+        "# HELP risk_drift_checks_total Total feature drift checks by severity",
+        "# TYPE risk_drift_checks_total counter",
+    ])
+    for severity, count in drift_counts.items():
+        lines.append(f'risk_drift_checks_total{{severity="{severity}"}} {count}')
+    lines.extend([
         "# HELP risk_evaluation_latency_seconds Risk evaluation duration histogram",
         "# TYPE risk_evaluation_latency_seconds histogram",
     ])
