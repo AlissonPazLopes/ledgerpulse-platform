@@ -25,6 +25,8 @@ vi.mock('../services/webhooksService', () => ({
     getWebhookSummary: vi.fn(),
     getEndpointStats: vi.fn(),
     downloadDeliveriesCsv: vi.fn(),
+    updateEndpointSubscriptions: vi.fn(),
+    getDeliveryById: vi.fn(),
   },
 }));
 
@@ -342,5 +344,62 @@ describe('WebhooksConsolePage', () => {
     expect(stats.getByText('95.0%')).toBeInTheDocument();
     expect(stats.getByText('1')).toBeInTheDocument();
     expect(stats.getByText('14.2 ms')).toBeInTheDocument();
+  });
+
+  it('edits endpoint subscribedEvents and inspects full delivery detail by ID', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(webhooksService.updateEndpointSubscriptions).mockResolvedValue({
+      ...SAMPLE_ENDPOINT,
+      subscribedEvents: ['payment.settled', 'dispute.opened'],
+    });
+
+    vi.mocked(webhooksService.getDeliveryById).mockResolvedValue({
+      ...DLQ_DELIVERY,
+      attempts: [
+        {
+          attemptNumber: 1,
+          httpStatus: 500,
+          latencyMs: 19,
+          signatureHeader: 't=1763900999,v1=deadbeef01234567',
+          errorMessage: 'HTTP 500 Sink Timeout',
+          attemptedAt: '2026-11-23T12:00:00Z',
+        },
+      ],
+    });
+
+    render(<WebhooksConsolePage />);
+
+    // Default wildcard badge
+    expect(await screen.findByText('Todos eventos (*)')).toBeInTheDocument();
+
+    // Open subscriptions editor modal
+    await user.click(screen.getByRole('button', { name: /Assinaturas de/i }));
+    const subModal = within(screen.getByRole('dialog'));
+    await user.click(subModal.getByRole('checkbox', { name: 'payment.settled' }));
+    await user.click(subModal.getByRole('checkbox', { name: 'dispute.opened' }));
+    await user.click(subModal.getByRole('button', { name: /Salvar Assinaturas/i }));
+
+    await waitFor(() => {
+      expect(webhooksService.updateEndpointSubscriptions).toHaveBeenCalledWith(
+        SAMPLE_ENDPOINT.id,
+        ['payment.settled', 'dispute.opened'],
+      );
+    });
+    expect(await screen.findByText('dispute.opened')).toBeInTheDocument();
+
+    // Inspect individual delivery details
+    await user.click(
+      screen.getByRole('button', { name: `Detalhes da entrega ${DLQ_DELIVERY.id}` }),
+    );
+    await waitFor(() => {
+      expect(webhooksService.getDeliveryById).toHaveBeenCalledWith(DLQ_DELIVERY.id);
+    });
+
+    const detailModal = within(screen.getByRole('dialog'));
+    expect(await detailModal.findByText('Detalhes da Entrega Webhook')).toBeInTheDocument();
+    expect(detailModal.getByText('t=1763900999,v1=deadbeef01234567')).toBeInTheDocument();
+    expect(detailModal.getByText('HTTP 500 Sink Timeout')).toBeInTheDocument();
+    expect(detailModal.getByText('19 ms')).toBeInTheDocument();
   });
 });

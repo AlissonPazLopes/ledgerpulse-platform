@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Eye,
   Filter,
   KeyRound,
   Lock,
@@ -19,6 +20,7 @@ import {
   RotateCw,
   Send,
   ShieldAlert,
+  SlidersHorizontal,
   Webhook,
   X,
 } from 'lucide-react';
@@ -71,6 +73,20 @@ const DELIVERY_STATUS_TABS: Array<{ value: DeliveryStatusFilter; label: string }
   { value: 'RETRYING', label: 'RETRYING' },
   { value: 'DLQ', label: 'DLQ' },
   { value: 'PENDING', label: 'PENDING' },
+];
+
+const KNOWN_WEBHOOK_EVENT_TYPES = [
+  'payment.settled',
+  'payment.manual_review_required',
+  'payment.declined',
+  'payment.refunded',
+  'payout.settled',
+  'dispute.opened',
+  'dispute.resolved',
+  'transfer.completed',
+  'account.status_changed',
+  'risk.feedback.recorded',
+  'reconciliation.completed',
 ];
 
 function extractUnexpectedProblem(detail: string, instance: string): ProblemDetail {
@@ -145,6 +161,19 @@ export function WebhooksConsolePage() {
   const [statsByEndpoint, setStatsByEndpoint] = useState<Record<string, WebhookEndpointStats>>({});
   const [exportingCsv, setExportingCsv] = useState(false);
   const [csvExportBanner, setCsvExportBanner] = useState<string | null>(null);
+
+  // Endpoint Subscriptions & Delivery Detail (v1.5)
+  const [editingSubscriptionsEndpoint, setEditingSubscriptionsEndpoint] =
+    useState<WebhookEndpoint | null>(null);
+  const [draftSubscribedEvents, setDraftSubscribedEvents] = useState<string[]>([]);
+  const [customEventInput, setCustomEventInput] = useState('');
+  const [savingSubscriptions, setSavingSubscriptions] = useState(false);
+  const [subscriptionsBanner, setSubscriptionsBanner] = useState<string | null>(null);
+  const [loadingDeliveryDetailId, setLoadingDeliveryDetailId] = useState<string | null>(null);
+  const [selectedDeliveryDetail, setSelectedDeliveryDetail] = useState<WebhookDelivery | null>(
+    null,
+  );
+  const [deliveryDetailProblem, setDeliveryDetailProblem] = useState<ProblemDetail | null>(null);
 
   const loadEndpoints = useCallback(async () => {
     setEndpointsLoading(true);
@@ -518,6 +547,83 @@ export function WebhooksConsolePage() {
     }
   };
 
+  const handleOpenSubscriptionsModal = (endpoint: WebhookEndpoint) => {
+    if (!isAdmin) return;
+    setEndpointActionProblem(null);
+    setSubscriptionsBanner(null);
+    setEditingSubscriptionsEndpoint(endpoint);
+    setDraftSubscribedEvents(endpoint.subscribedEvents ?? []);
+    setCustomEventInput('');
+  };
+
+  const toggleSubscribedEvent = (eventType: string) => {
+    setDraftSubscribedEvents((prev) =>
+      prev.includes(eventType)
+        ? prev.filter((item) => item !== eventType)
+        : [...prev, eventType],
+    );
+  };
+
+  const handleSaveSubscriptions = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!isAdmin || !editingSubscriptionsEndpoint) return;
+
+    const extraEvents = customEventInput
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    const mergedEvents = Array.from(new Set([...draftSubscribedEvents, ...extraEvents]));
+
+    setSavingSubscriptions(true);
+    setEndpointActionProblem(null);
+
+    try {
+      const updated = await webhooksService.updateEndpointSubscriptions(
+        editingSubscriptionsEndpoint.id,
+        mergedEvents,
+      );
+      setEndpoints((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setEditingSubscriptionsEndpoint(null);
+      setSubscriptionsBanner(
+        mergedEvents.length === 0
+          ? `Assinaturas de ${updated.targetUrl} restauradas para Todos eventos (*).`
+          : `Assinaturas de ${updated.targetUrl} atualizadas (${mergedEvents.length} evento(s)).`,
+      );
+    } catch (error) {
+      setEndpointActionProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao atualizar assinaturas do endpoint webhook.',
+              `/api/v1/webhooks/endpoints/${editingSubscriptionsEndpoint.id}/subscriptions`,
+            ),
+      );
+    } finally {
+      setSavingSubscriptions(false);
+    }
+  };
+
+  const handleInspectDeliveryDetail = async (deliveryId: string) => {
+    setLoadingDeliveryDetailId(deliveryId);
+    setDeliveryDetailProblem(null);
+
+    try {
+      const detail = await webhooksService.getDeliveryById(deliveryId);
+      setSelectedDeliveryDetail(detail);
+    } catch (error) {
+      setDeliveryDetailProblem(
+        error instanceof ApiError
+          ? error.problem
+          : extractUnexpectedProblem(
+              'Falha ao carregar detalhes completos da entrega webhook.',
+              `/api/v1/webhooks/deliveries/${deliveryId}`,
+            ),
+      );
+    } finally {
+      setLoadingDeliveryDetailId(null);
+    }
+  };
+
   const deliveries = deliveriesData?.items ?? [];
 
   return (
@@ -779,6 +885,26 @@ export function WebhooksConsolePage() {
         </div>
       )}
 
+      {subscriptionsBanner && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-100"
+        >
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-400" />
+            <span>{subscriptionsBanner}</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso de assinaturas"
+            onClick={() => setSubscriptionsBanner(null)}
+            className="rounded p-1 text-sky-300 hover:bg-sky-500/20"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Summary KPI Strip (v1.3) */}
       {(summaryLoading || summary) && (
         <section
@@ -926,6 +1052,25 @@ export function WebhooksConsolePage() {
                     {ep.description && (
                       <p className="mt-1 text-slate-400">{ep.description}</p>
                     )}
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] uppercase tracking-wider text-slate-500">
+                        Eventos:
+                      </span>
+                      {(ep.subscribedEvents ?? []).length === 0 ? (
+                        <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-200">
+                          Todos eventos (*)
+                        </span>
+                      ) : (
+                        (ep.subscribedEvents ?? []).map((eventName) => (
+                          <span
+                            key={eventName}
+                            className="rounded border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-200"
+                          >
+                            {eventName}
+                          </span>
+                        ))
+                      )}
+                    </div>
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                         <span className="font-mono" title={ep.merchantId}>
@@ -1003,6 +1148,22 @@ export function WebhooksConsolePage() {
                               </span>
                             </>
                           )}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={!isAdmin}
+                          onClick={() => handleOpenSubscriptionsModal(ep)}
+                          aria-label={`Assinaturas de ${ep.targetUrl}`}
+                          title={
+                            isAdmin
+                              ? 'Configurar filtro de eventos assinados (subscribedEvents)'
+                              : 'Edição de assinaturas restrita ao perfil ADMIN'
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:border-sky-500/40 hover:text-sky-200 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <SlidersHorizontal className="h-3 w-3" />
+                          <span>Assinaturas</span>
                         </button>
 
                         <button
@@ -1245,6 +1406,8 @@ export function WebhooksConsolePage() {
         <ProblemDetailAlert problem={deliveriesProblem} onRetry={() => void loadDeliveries()} />
       )}
 
+      {deliveryDetailProblem && <ProblemDetailAlert problem={deliveryDetailProblem} />}
+
       {/* Deliveries Table */}
       <section className="overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/60">
         {deliveriesLoading && (
@@ -1379,6 +1542,21 @@ export function WebhooksConsolePage() {
 
                           <td className="whitespace-nowrap px-4 py-3.5 text-right">
                             <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={loadingDeliveryDetailId === delivery.id}
+                                onClick={() => void handleInspectDeliveryDetail(delivery.id)}
+                                aria-label={`Detalhes da entrega ${delivery.id}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-medium text-sky-200 hover:bg-sky-500/20 disabled:opacity-50"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                <span>
+                                  {loadingDeliveryDetailId === delivery.id
+                                    ? 'Carregando...'
+                                    : 'Detalhes'}
+                                </span>
+                              </button>
+
                               <button
                                 type="button"
                                 onClick={() => toggleExpandAttempts(delivery.id)}
@@ -1524,6 +1702,257 @@ export function WebhooksConsolePage() {
         onClose={() => setIsEndpointModalOpen(false)}
         onCreated={handleEndpointCreated}
       />
+
+      {/* Subscriptions Editor Modal */}
+      {editingSubscriptionsEndpoint && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="webhook-subscriptions-modal-title"
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm"
+            onClick={() => !savingSubscriptions && setEditingSubscriptionsEndpoint(null)}
+          />
+
+          <div className="relative z-10 max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl shadow-black/60">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <h3
+                  id="webhook-subscriptions-modal-title"
+                  className="text-base font-semibold text-white"
+                >
+                  Editar Assinaturas de Eventos
+                </h3>
+                <p className="mt-0.5 truncate font-mono text-xs text-slate-400">
+                  {editingSubscriptionsEndpoint.targetUrl}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar modal de assinaturas"
+                disabled={savingSubscriptions}
+                onClick={() => setEditingSubscriptionsEndpoint(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSubscriptions} className="mt-4 space-y-4">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-300">
+                  Selecione eventos específicos ou deixe vazio para <strong>Todos eventos (*)</strong>.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftSubscribedEvents([]);
+                    setCustomEventInput('');
+                  }}
+                  className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:text-white"
+                >
+                  Todos eventos (*)
+                </button>
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                {KNOWN_WEBHOOK_EVENT_TYPES.map((eventType) => {
+                  const checked = draftSubscribedEvents.includes(eventType);
+                  return (
+                    <label
+                      key={eventType}
+                      className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 font-mono text-[11px] ${
+                        checked
+                          ? 'border-sky-500/50 bg-sky-500/15 text-sky-100'
+                          : 'border-slate-800 bg-slate-950 text-slate-300'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSubscribedEvent(eventType)}
+                        className="h-3.5 w-3.5 rounded border-slate-700 bg-slate-950 text-sky-500"
+                      />
+                      <span className="truncate">{eventType}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="subscriptions-custom-events"
+                  className="mb-1 block text-xs font-medium text-slate-300"
+                >
+                  Eventos adicionais separados por vírgula (opcional)
+                </label>
+                <input
+                  id="subscriptions-custom-events"
+                  type="text"
+                  value={customEventInput}
+                  onChange={(e) => setCustomEventInput(e.target.value)}
+                  placeholder="ex: custom.event.v1"
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 border-t border-slate-800 pt-4">
+                <button
+                  type="button"
+                  disabled={savingSubscriptions}
+                  onClick={() => setEditingSubscriptionsEndpoint(null)}
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-medium text-slate-300 hover:text-white"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSubscriptions}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                >
+                  <span>{savingSubscriptions ? 'Salvando...' : 'Salvar Assinaturas'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delivery Detail Modal */}
+      {selectedDeliveryDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="webhook-delivery-detail-title"
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm"
+            onClick={() => setSelectedDeliveryDetail(null)}
+          />
+
+          <div className="relative z-10 max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl shadow-black/60">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <h3
+                  id="webhook-delivery-detail-title"
+                  className="text-base font-semibold text-white"
+                >
+                  Detalhes da Entrega Webhook
+                </h3>
+                <p className="mt-0.5 font-mono text-xs text-emerald-300">
+                  {selectedDeliveryDetail.eventType} · {selectedDeliveryDetail.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar detalhes da entrega"
+                onClick={() => setSelectedDeliveryDetail(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <dl className="mt-4 grid gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs sm:grid-cols-2">
+              <div>
+                <dt className="text-[11px] uppercase text-slate-400">Status</dt>
+                <dd className="mt-0.5 font-mono font-bold text-white">
+                  {selectedDeliveryDetail.status}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] uppercase text-slate-400">Tentativas / HTTP</dt>
+                <dd className="mt-0.5 font-mono text-slate-200">
+                  {selectedDeliveryDetail.attemptCount} / {selectedDeliveryDetail.maxAttempts} ·{' '}
+                  {selectedDeliveryDetail.lastHttpStatus
+                    ? `HTTP ${selectedDeliveryDetail.lastHttpStatus}`
+                    : 'Sem HTTP'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] uppercase text-slate-400">Destino (`targetUrl`)</dt>
+                <dd className="mt-0.5 break-all font-mono text-slate-200">
+                  {selectedDeliveryDetail.targetUrl}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] uppercase text-slate-400">Correlation ID</dt>
+                <dd className="mt-0.5 break-all font-mono text-slate-300">
+                  {selectedDeliveryDetail.correlationId}
+                </dd>
+              </div>
+              {selectedDeliveryDetail.signatureHeader && (
+                <div className="sm:col-span-2">
+                  <dt className="text-[11px] uppercase text-slate-400">
+                    Assinatura HMAC (`X-LedgerPulse-Signature`)
+                  </dt>
+                  <dd className="mt-0.5 break-all font-mono text-emerald-300">
+                    {selectedDeliveryDetail.signatureHeader}
+                  </dd>
+                </div>
+              )}
+              {selectedDeliveryDetail.lastError && (
+                <div className="sm:col-span-2">
+                  <dt className="text-[11px] uppercase text-slate-400">Último Erro</dt>
+                  <dd className="mt-0.5 font-mono text-rose-300">
+                    {selectedDeliveryDetail.lastError}
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="mt-4 space-y-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                Tentativas Registradas ({selectedDeliveryDetail.attempts.length})
+              </h4>
+
+              {selectedDeliveryDetail.attempts.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-800 px-3 py-4 text-center text-xs text-slate-500">
+                  Nenhuma tentativa registrada ainda.
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-slate-800">
+                  <table className="min-w-full divide-y divide-slate-800 text-left text-[11px]">
+                    <thead className="bg-slate-950 text-slate-400">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">#</th>
+                        <th className="px-3 py-2 font-semibold">HTTP</th>
+                        <th className="px-3 py-2 font-semibold">Latência</th>
+                        <th className="px-3 py-2 font-semibold">Assinatura</th>
+                        <th className="px-3 py-2 font-semibold">Erro</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {selectedDeliveryDetail.attempts.map((attempt) => (
+                        <tr key={attempt.attemptNumber}>
+                          <td className="px-3 py-2 font-mono font-semibold text-white">
+                            #{attempt.attemptNumber}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-slate-200">
+                            {attempt.httpStatus ?? 'TIMEOUT'}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-slate-300">
+                            {attempt.latencyMs} ms
+                          </td>
+                          <td className="max-w-xs truncate px-3 py-2 font-mono text-emerald-300">
+                            {attempt.signatureHeader}
+                          </td>
+                          <td className="max-w-xs truncate px-3 py-2 text-rose-300">
+                            {attempt.errorMessage ?? '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
